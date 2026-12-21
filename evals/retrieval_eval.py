@@ -5,6 +5,7 @@ import time
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
 
 import yaml
 from pydantic import BaseModel
@@ -102,6 +103,18 @@ def evaluate(
     )
 
 
+def regressions(baseline: dict[str, Any], production: Score) -> list[str]:
+    found = [
+        f"{label} fell from {baseline[field]} to {getattr(production, field)}"
+        for field, label in (("hits_in_results", "top 5"), ("hits_at_top", "top 1"))
+        if getattr(production, field) < baseline[field]
+    ]
+    newly_missed = sorted(set(production.missed) - set(baseline["missed"]))
+    if newly_missed:
+        found.append(f"questions the baseline found in the top 5 are now missed: {newly_missed}")
+    return found
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Score retrieval against evals/golden.yaml")
     parser.add_argument("--all-variants", action="store_true")
@@ -151,17 +164,9 @@ def main() -> None:
         BASELINE.write_text(json.dumps(stable, indent=2) + "\n", encoding="utf-8")
         print(f"wrote {BASELINE}")
     if arguments.check_baseline:
-        baseline = json.loads(BASELINE.read_text(encoding="utf-8"))
-        regressed = [
-            f"{label} fell from {baseline[field]} to {getattr(production, field)}"
-            for field, label in (("hits_in_results", "top 5"), ("hits_at_top", "top 1"))
-            if getattr(production, field) < baseline[field]
-        ]
+        regressed = regressions(json.loads(BASELINE.read_text(encoding="utf-8")), production)
         if regressed:
-            raise SystemExit(
-                f"retrieval regressed: {'; '.join(regressed)}. Newly missed in the top 5: "
-                f"{sorted(set(production.missed) - set(baseline['missed']))}"
-            )
+            raise SystemExit(f"retrieval regressed: {'; '.join(regressed)}")
         print(
             f"no regression: top 1 {production.hits_at_top}, top 5 {production.hits_in_results} "
             f"of {production.questions}"
