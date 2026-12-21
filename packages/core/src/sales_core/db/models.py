@@ -1,0 +1,127 @@
+import enum
+import uuid
+from datetime import datetime
+from typing import Any
+
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Enum,
+    Index,
+    Integer,
+    Text,
+    Uuid,
+    func,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+EMBEDDING_DIMENSIONS = 1024
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class SourceType(enum.StrEnum):
+    DOC = "doc"
+    QA = "qa"
+
+
+class QaStatus(enum.StrEnum):
+    DRAFT = "draft"
+    APPROVED = "approved"
+    RETIRED = "retired"
+
+
+def _enum(enum_class: type[enum.StrEnum], name: str) -> Enum:
+    return Enum(enum_class, name=name, values_callable=lambda members: [m.value for m in members])
+
+
+class Product(Base):
+    __tablename__ = "products"
+    __table_args__ = (
+        CheckConstraint("price_twd >= 0", name="ck_products_price_not_negative"),
+        CheckConstraint("stock >= 0", name="ck_products_stock_not_negative"),
+    )
+
+    model_number: Mapped[str] = mapped_column(Text, primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    category: Mapped[str] = mapped_column(Text, index=True)
+    price_twd: Mapped[int] = mapped_column(Integer)
+    stock: Mapped[int] = mapped_column(Integer)
+    specs: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class QaEntry(Base):
+    __tablename__ = "qa_entries"
+    __table_args__ = (
+        CheckConstraint(
+            "status <> 'approved' OR (approved_by IS NOT NULL AND approved_at IS NOT NULL)",
+            name="ck_qa_entries_approved_has_approver",
+        ),
+        CheckConstraint("cardinality(question_variants) >= 1", name="ck_qa_entries_has_question"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[str | None] = mapped_column(Text)
+    question_variants: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    answer: Mapped[str] = mapped_column(Text)
+    status: Mapped[QaStatus] = mapped_column(
+        _enum(QaStatus, "qa_status"), server_default=QaStatus.DRAFT.value
+    )
+    source_trace_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    created_by: Mapped[str] = mapped_column(Text)
+    approved_by: Mapped[str | None] = mapped_column(Text)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class Chunk(Base):
+    __tablename__ = "chunks"
+    __table_args__ = (
+        Index(
+            "ix_chunks_embedding",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+        Index(
+            "ix_chunks_embedded_text_bigm",
+            "embedded_text",
+            postgresql_using="gin",
+            postgresql_ops={"embedded_text": "gin_bigm_ops"},
+        ),
+    )
+
+    chunk_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    doc_id: Mapped[str] = mapped_column(Text, index=True)
+    source_type: Mapped[SourceType] = mapped_column(_enum(SourceType, "chunk_source_type"))
+    tenant_id: Mapped[str | None] = mapped_column(Text)
+    ordinal: Mapped[int] = mapped_column(Integer)
+    embedded_text: Mapped[str] = mapped_column(Text)
+    content: Mapped[str] = mapped_column(Text)
+    embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIMENSIONS))
+    content_hash: Mapped[str] = mapped_column(Text)
+    source_version: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class IndexState(Base):
+    __tablename__ = "index_state"
+    __table_args__ = (CheckConstraint("id", name="ck_index_state_single_row"),)
+
+    id: Mapped[bool] = mapped_column(Boolean, primary_key=True, server_default="true")
+    index_version: Mapped[int] = mapped_column(Integer, server_default="0")
+    source_version: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
