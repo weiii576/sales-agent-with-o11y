@@ -10,7 +10,7 @@ from sales_core.retrieval.rerank import DeepInfraReranker
 from sales_core.retrieval.search import RetrievalConfig, Retriever
 from sqlalchemy import Engine, insert
 
-LIVE_KEY = os.environ.get("DEEPINFRA_API_KEY")
+LIVE_KEY = os.environ.get("DEEPINFRA_API_KEY") or None
 
 
 def _direction(*weights: float) -> list[float]:

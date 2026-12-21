@@ -7,7 +7,7 @@ from sales_core.db.models import EMBEDDING_DIMENSIONS
 from sales_core.deepinfra import DeepInfraError
 from sales_core.index.embeddings import DeepInfraEmbedder
 
-LIVE_KEY = os.environ.get("DEEPINFRA_API_KEY")
+LIVE_KEY = os.environ.get("DEEPINFRA_API_KEY") or None
 
 
 def _client(handler: httpx.MockTransport) -> httpx.Client:
