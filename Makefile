@@ -1,4 +1,4 @@
-.PHONY: sync up down db-shell migrate seed reindex eval-retrieval eval-retrieval-all product-pages api lint fmt typecheck test check hooks secrets-scan
+.PHONY: sync up down db-shell migrate seed reindex eval-retrieval eval-retrieval-all eval-agent eval-agent-baseline product-pages api lint fmt typecheck test check hooks secrets-scan
 
 sync:
 	uv sync --locked
@@ -27,11 +27,17 @@ eval-retrieval:
 eval-retrieval-all:
 	uv run python evals/retrieval_eval.py --all-variants
 
+eval-agent:
+	uv run python evals/agent_eval.py --check-baseline
+
+eval-agent-baseline:
+	uv run python evals/agent_eval.py --runs 5 --write-baseline
+
 product-pages:
 	uv run --env-file .env python scripts/generate_product_pages.py seeds/products.yaml kb/products
 
 api:
-	uv run uvicorn sales_api.main:app --reload
+	APP_VERSION=$$(git rev-parse --short HEAD) uv run uvicorn sales_api.main:app --reload
 
 lint:
 	uv run ruff check .

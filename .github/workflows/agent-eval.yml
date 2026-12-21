@@ -1,0 +1,37 @@
+name: agent-eval
+
+on:
+  pull_request:
+    paths:
+      - packages/core/**
+      - kb/**
+      - seeds/**
+      - evals/**
+      - migrations/**
+      - uv.lock
+      - .github/workflows/agent-eval.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-eval-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  agent-eval:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      DEEPINFRA_API_KEY: ${{ secrets.DEEPINFRA_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: make sync
+      - run: make up
+      - run: make migrate
+      - run: make seed
+      - run: make reindex
+      - run: make eval-agent

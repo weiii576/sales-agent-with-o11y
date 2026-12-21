@@ -1,0 +1,112 @@
+import enum
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, ToolMessage
+from pydantic import BaseModel, ConfigDict
+
+from sales_core.db.models import SourceType
+
+_MARKER = re.compile(r"\[(K\d+)\]")
+
+
+class ToolName(enum.StrEnum):
+    SEARCH_KNOWLEDGE = "search_knowledge"
+    LOOKUP_PRODUCT = "lookup_product"
+    CREATE_LEAD = "create_lead"
+
+
+class Passage(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    marker: str
+    chunk_id: str
+    doc_id: str
+    source_type: SourceType
+    title: str
+    score: float
+
+
+class SearchRecord(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    query: str
+    passages: tuple[Passage, ...]
+
+
+@dataclass(frozen=True)
+class Citation:
+    marker: str
+    chunk_id: str
+    doc_id: str
+    title: str
+
+
+@dataclass(frozen=True)
+class TurnOutcome:
+    answer: str
+    citations: tuple[Citation, ...]
+    abstained: bool
+    tools_called: tuple[ToolName, ...]
+    searches: tuple[SearchRecord, ...]
+
+
+def search_records(messages: Sequence[AnyMessage]) -> tuple[SearchRecord, ...]:
+    return tuple(
+        SearchRecord.model_validate(message.artifact)
+        for message in messages
+        if isinstance(message, ToolMessage)
+        and message.name == ToolName.SEARCH_KNOWLEDGE
+        and message.artifact is not None
+    )
+
+
+def passages_issued(messages: Sequence[AnyMessage]) -> int:
+    return sum(len(record.passages) for record in search_records(messages))
+
+
+def current_turn(messages: Sequence[AnyMessage]) -> Sequence[AnyMessage]:
+    last_question = max(
+        index for index, message in enumerate(messages) if isinstance(message, HumanMessage)
+    )
+    return messages[last_question:]
+
+
+def citations(answer: str, messages: Sequence[AnyMessage]) -> tuple[Citation, ...]:
+    issued = {
+        passage.marker: passage
+        for record in search_records(messages)
+        for passage in record.passages
+    }
+    cited = dict.fromkeys(marker for marker in _MARKER.findall(answer) if marker in issued)
+    return tuple(
+        Citation(
+            marker=marker,
+            chunk_id=issued[marker].chunk_id,
+            doc_id=issued[marker].doc_id,
+            title=issued[marker].title,
+        )
+        for marker in cited
+    )
+
+
+def turn_outcome(messages: Sequence[AnyMessage], abstained: bool) -> TurnOutcome:
+    turn = current_turn(messages)
+    final = turn[-1]
+    if not isinstance(final, AIMessage) or final.tool_calls:
+        raise ValueError("the turn did not end with an answer from the model")
+    answer = str(final.text)
+    return TurnOutcome(
+        answer=answer,
+        citations=citations(answer, messages),
+        abstained=abstained,
+        tools_called=tuple(
+            ToolName(call["name"])
+            for message in turn
+            if isinstance(message, AIMessage)
+            for call in message.tool_calls
+            if call["name"] in ToolName
+        ),
+        searches=search_records(turn),
+    )

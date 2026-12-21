@@ -44,7 +44,7 @@ def test_migrations_can_be_rolled_back_and_reapplied(
             text("select count(*) from information_schema.tables where table_schema = 'public'")
         ).scalar_one()
         index_state_rows = connection.execute(text("select count(*) from index_state")).scalar_one()
-    assert tables == 5
+    assert tables == 7
     assert index_state_rows == 1
 
 
