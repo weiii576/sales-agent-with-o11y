@@ -1,0 +1,30 @@
+- {model_number: AX-100, name: 極光 AX-100 真無線藍牙耳機, category: 耳機, price_twd: 1490, stock: 120, specs: {連線: 藍牙 5.3, 續航: 單次 6 小時 含充電盒 24 小時, 防水: IPX4, 降噪: 無, 重量: 單耳 4.2 公克}}
+- {model_number: AX-200, name: 極光 AX-200 主動降噪藍牙耳機, category: 耳機, price_twd: 3290, stock: 64, specs: {連線: 藍牙 5.3 支援多點連線, 續航: 單次 8 小時 含充電盒 30 小時, 防水: IPX4, 降噪: 主動降噪 最高 35 dB, 重量: 單耳 5.1 公克}}
+- {model_number: AX-300 Pro, name: 極光 AX-300 Pro 旗艦降噪耳機, category: 耳機, price_twd: 5990, stock: 18, specs: {連線: 藍牙 5.4 支援 LE Audio, 續航: 單次 10 小時 含充電盒 40 小時, 防水: IP55, 降噪: 自適應主動降噪 最高 45 dB, 無線充電: 支援 Qi}}
+- {model_number: AH-500, name: 極光 AH-500 耳罩式無線耳機, category: 耳機, price_twd: 4490, stock: 33, specs: {連線: 藍牙 5.3 與 3.5mm 有線, 續航: 50 小時, 降噪: 主動降噪, 重量: 255 公克, 摺疊: 可摺疊}}
+- {model_number: AH-700, name: 極光 AH-700 電競耳機, category: 耳機, price_twd: 2790, stock: 0, specs: {連線: 2.4GHz 無線接收器 與 藍牙 5.2, 續航: 40 小時, 麥克風: 可拆式降噪麥克風, 延遲: 低於 20 毫秒, 重量: 290 公克}}
+- {model_number: AX-50, name: 極光 AX-50 運動掛耳式耳機, category: 耳機, price_twd: 990, stock: 210, specs: {連線: 藍牙 5.2, 續航: 12 小時, 防水: IPX5, 降噪: 無, 重量: 單耳 8 公克}}
+- {model_number: AB-14 Air, name: 極光 AuroraBook 14 Air 輕薄筆電, category: 筆記型電腦, price_twd: 28900, stock: 22, specs: {螢幕: 14 吋 2.2K IPS, 處理器: 8 核心, 記憶體: 16GB, 儲存: 512GB SSD, 重量: 1.19 公斤, 電池: 60Wh 約 14 小時}}
+- {model_number: AB-14 Pro, name: 極光 AuroraBook 14 Pro 效能筆電, category: 筆記型電腦, price_twd: 42900, stock: 9, specs: {螢幕: 14 吋 2.8K OLED 120Hz, 處理器: 12 核心, 記憶體: 32GB, 儲存: 1TB SSD, 重量: 1.42 公斤, 電池: 75Wh 約 12 小時}}
+- {model_number: AB-16 Studio, name: 極光 AuroraBook 16 Studio 創作者筆電, category: 筆記型電腦, price_twd: 62900, stock: 5, specs: {螢幕: 16 吋 3.2K OLED 120Hz, 處理器: 16 核心, 獨立顯示: 8GB 顯示記憶體, 記憶體: 32GB, 儲存: 1TB SSD, 重量: 1.95 公斤}}
+- {model_number: AB-15 Go, name: 極光 AuroraBook 15 Go 文書筆電, category: 筆記型電腦, price_twd: 17900, stock: 47, specs: {螢幕: 15.6 吋 FHD IPS, 處理器: 6 核心, 記憶體: 8GB 可擴充, 儲存: 256GB SSD, 重量: 1.68 公斤, 電池: 45Wh 約 8 小時}}
+- {model_number: AB-16 Game, name: 極光 AuroraBook 16 Game 電競筆電, category: 筆記型電腦, price_twd: 54900, stock: 0, specs: {螢幕: 16 吋 2.5K IPS 165Hz, 處理器: 14 核心, 獨立顯示: 12GB 顯示記憶體, 記憶體: 32GB, 儲存: 1TB SSD, 重量: 2.35 公斤}}
+- {model_number: AP-7, name: 極光 AP-7 智慧型手機, category: 手機, price_twd: 12990, stock: 85, specs: {螢幕: 6.5 吋 AMOLED 120Hz, 儲存: 128GB, 主鏡頭: 5000 萬畫素, 電池: 5000mAh, 充電: 33W 快充, 防水: IP54}}
+- {model_number: AP-7 Pro, name: 極光 AP-7 Pro 智慧型手機, category: 手機, price_twd: 19990, stock: 41, specs: {螢幕: 6.7 吋 AMOLED 120Hz, 儲存: 256GB, 主鏡頭: 5000 萬畫素 含光學防手震, 電池: 5200mAh, 充電: 67W 快充 與 15W 無線充電, 防水: IP68}}
+- {model_number: AP-7 Ultra, name: 極光 AP-7 Ultra 旗艦手機, category: 手機, price_twd: 31990, stock: 12, specs: {螢幕: 6.8 吋 LTPO AMOLED 1 至 120Hz, 儲存: 512GB, 主鏡頭: 一吋感光元件 與 5 倍潛望鏡頭, 電池: 5500mAh, 充電: 100W 快充 與 50W 無線充電, 防水: IP68}}
+- {model_number: AP-5 Lite, name: 極光 AP-5 Lite 入門手機, category: 手機, price_twd: 5990, stock: 150, specs: {螢幕: 6.6 吋 LCD 90Hz, 儲存: 64GB 可插記憶卡, 主鏡頭: 1300 萬畫素, 電池: 5000mAh, 充電: 18W, 防水: 無}}
+- {model_number: AT-11, name: 極光 AT-11 平板電腦, category: 平板, price_twd: 9990, stock: 60, specs: {螢幕: 11 吋 2K IPS 90Hz, 儲存: 128GB, 電池: 8000mAh, 觸控筆: 支援 另購, 重量: 480 公克}}
+- {model_number: AT-13 Pro, name: 極光 AT-13 Pro 平板電腦, category: 平板, price_twd: 21990, stock: 14, specs: {螢幕: 12.9 吋 OLED 120Hz, 儲存: 256GB, 電池: 10000mAh, 觸控筆: 隨附, 鍵盤保護套: 另購, 重量: 610 公克}}
+- {model_number: AT-8 Mini, name: 極光 AT-8 Mini 小平板, category: 平板, price_twd: 6490, stock: 38, specs: {螢幕: 8.4 吋 FHD IPS, 儲存: 64GB, 電池: 5100mAh, 行動網路: 支援 4G, 重量: 310 公克}}
+- {model_number: AW-2, name: 極光 AW-2 智慧手錶, category: 智慧手錶, price_twd: 4990, stock: 72, specs: {螢幕: 1.43 吋 AMOLED, 續航: 一般使用 10 天, 防水: 5ATM, 定位: 雙頻 GPS, 健康: 心率 血氧 睡眠}}
+- {model_number: AW-2 Sport, name: 極光 AW-2 Sport 運動手錶, category: 智慧手錶, price_twd: 6990, stock: 25, specs: {螢幕: 1.39 吋 AMOLED 藍寶石鏡面, 續航: 一般使用 14 天 GPS 連續 40 小時, 防水: 10ATM, 定位: 雙頻五星定位, 健康: 心率 血氧 訓練負荷}}
+- {model_number: AW-Band 6, name: 極光 AW-Band 6 智慧手環, category: 智慧手錶, price_twd: 1290, stock: 300, specs: {螢幕: 1.62 吋 AMOLED, 續航: 14 天, 防水: 5ATM, 定位: 需連接手機, 健康: 心率 血氧 睡眠}}
+- {model_number: AC-PB10, name: 極光 AC-PB10 行動電源 10000mAh, category: 行動電源, price_twd: 790, stock: 400, specs: {容量: 10000mAh, 輸出: 最高 22.5W, 連接埠: USB-C 與 USB-A, 重量: 215 公克, 登機: 可隨身攜帶}}
+- {model_number: AC-PB20, name: 極光 AC-PB20 行動電源 20000mAh, category: 行動電源, price_twd: 1390, stock: 180, specs: {容量: 20000mAh, 輸出: 最高 65W 可充筆電, 連接埠: 兩個 USB-C 與 一個 USB-A, 重量: 440 公克, 登機: 可隨身攜帶}}
+- {model_number: AC-PB5 Mag, name: 極光 AC-PB5 Mag 磁吸行動電源, category: 行動電源, price_twd: 1190, stock: 95, specs: {容量: 5000mAh, 輸出: 無線 15W 有線 20W, 磁吸: 支援, 重量: 140 公克, 登機: 可隨身攜帶}}
+- {model_number: AC-GaN65, name: 極光 AC-GaN65 氮化鎵充電器, category: 充電配件, price_twd: 990, stock: 260, specs: {功率: 65W, 連接埠: 兩個 USB-C 與 一個 USB-A, 摺疊插腳: 有, 重量: 112 公克}}
+- {model_number: AC-GaN140, name: 極光 AC-GaN140 氮化鎵充電器, category: 充電配件, price_twd: 2190, stock: 44, specs: {功率: 140W, 連接埠: 三個 USB-C, 協定: PD 3.1, 重量: 255 公克}}
+- {model_number: AC-C100, name: 極光 AC-C100 USB-C 編織充電線, category: 充電配件, price_twd: 390, stock: 800, specs: {長度: 1.5 公尺, 功率: 100W, 傳輸: USB 2.0, 材質: 尼龍編織}}
+- {model_number: AK-75, name: 極光 AK-75 無線機械鍵盤, category: 鍵盤滑鼠, price_twd: 2990, stock: 55, specs: {配列: 75% 81 鍵, 連線: 藍牙 2.4GHz 有線 三模, 軸體: 熱插拔 線性軸, 電池: 4000mAh, 鍵帽: PBT 繁體中文注音}}
+- {model_number: AK-M3, name: 極光 AK-M3 人體工學滑鼠, category: 鍵盤滑鼠, price_twd: 1590, stock: 88, specs: {連線: 藍牙 與 2.4GHz, 感應器: 8000 DPI, 續航: 70 天, 充電: USB-C, 靜音: 靜音按鍵}}
+- {model_number: AK-M1 Lite, name: 極光 AK-M1 Lite 輕量滑鼠, category: 鍵盤滑鼠, price_twd: 690, stock: 0, specs: {連線: 2.4GHz, 感應器: 4000 DPI, 續航: 單顆三號電池 12 個月, 重量: 59 公克}}

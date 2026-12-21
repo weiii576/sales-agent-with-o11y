@@ -1,4 +1,4 @@
-.PHONY: sync up down db-check db-shell api lint fmt typecheck test check hooks secrets-scan
+.PHONY: sync up down db-check db-shell migrate seed product-pages api lint fmt typecheck test check hooks secrets-scan
 
 PSQL = docker compose exec -T db psql -U sales -d sales -v ON_ERROR_STOP=1
 
@@ -18,6 +18,15 @@ db-check:
 
 db-shell:
 	docker compose exec db psql -U sales -d sales
+
+migrate:
+	uv run alembic upgrade head
+
+seed:
+	uv run python -m sales_core.seed seeds/products.yaml
+
+product-pages:
+	uv run --env-file .env python scripts/generate_product_pages.py seeds/products.yaml kb/products
 
 api:
 	uv run uvicorn sales_api.main:app --reload
