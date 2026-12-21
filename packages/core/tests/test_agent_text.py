@@ -54,3 +54,31 @@ def test_simplified_only_characters_become_traditional() -> None:
 )
 def test_valid_traditional_text_is_left_alone(text: str) -> None:
     assert to_traditional(text) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "masked"),
+    [
+        ("電話0912345678", f"電話{MASKED_PHONE}"),
+        ("0912345678請回電", f"{MASKED_PHONE}請回電"),
+        ("我是王小明，電話0912-345-678，謝謝", f"我是王小明，電話{MASKED_PHONE}，謝謝"),
+        ("市話02-2345-6789可以嗎", f"市話{MASKED_PHONE}可以嗎"),
+        ("電話０９１２３４５６７８", f"電話{MASKED_PHONE}"),
+    ],
+)
+def test_phone_numbers_touching_chinese_text_are_masked(text: str, masked: str) -> None:
+    assert mask_contact_details(text) == masked
+
+
+def test_email_after_chinese_text_is_masked_without_swallowing_the_text() -> None:
+    masked = mask_contact_details("我的email是wang@example.com，麻煩了")
+
+    assert masked == f"我的email是{MASKED_EMAIL}，麻煩了"
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["AX-200多少錢", "訂單編號20261221001", "售價3290元", "滿1500元免運", "AB-14 Pro 重 1.42 公斤"],
+)
+def test_product_and_order_numbers_touching_chinese_text_are_left_alone(text: str) -> None:
+    assert mask_contact_details(text) == text

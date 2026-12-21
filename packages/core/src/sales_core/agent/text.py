@@ -4,14 +4,14 @@ from functools import cache
 from opencc import OpenCC
 
 _PHONE = re.compile(
-    r"(?<![\w-])"
+    r"(?<![0-9A-Za-z_-])"
     r"(?:\+\d{1,3}[\s-]?\d{1,4}(?:[\s-]?\d{2,4}){1,3}"
-    r"|09\d{2}[\s-]?\d{3}[\s-]?\d{3}"
-    r"|\(0\d{1,2}\)\s?\d{3,4}[\s-]?\d{4}"
-    r"|0\d{1,2}[\s-]?\d{3,4}[\s-]?\d{4})"
-    r"(?!-?\w)"
+    r"|[0０][9９]\d{2}[\s-]?\d{3}[\s-]?\d{3}"
+    r"|\([0０]\d{1,2}\)\s?\d{3,4}[\s-]?\d{4}"
+    r"|[0０]\d{1,2}[\s-]?\d{3,4}[\s-]?\d{4})"
+    r"(?!-?[0-9A-Za-z_])"
 )
-_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_EMAIL = re.compile(r"[0-9A-Za-z_.+-]+@[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)+")
 MASKED_PHONE = "[電話已遮蔽]"
 MASKED_EMAIL = "[email 已遮蔽]"
 
