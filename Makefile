@@ -1,4 +1,4 @@
-.PHONY: sync up down db-check db-shell migrate seed product-pages api lint fmt typecheck test check hooks secrets-scan
+.PHONY: sync up down db-check db-shell migrate seed reindex product-pages api lint fmt typecheck test check hooks secrets-scan
 
 PSQL = docker compose exec -T db psql -U sales -d sales -v ON_ERROR_STOP=1
 
@@ -24,6 +24,9 @@ migrate:
 
 seed:
 	uv run python -m sales_core.seed seeds/products.yaml
+
+reindex:
+	APP_VERSION=$$(git rev-parse --short HEAD) uv run python -m sales_core.index.cli $(if $(DOC),--doc $(DOC))
 
 product-pages:
 	uv run --env-file .env python scripts/generate_product_pages.py seeds/products.yaml kb/products

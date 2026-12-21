@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Connection, Engine, create_engine
+from sqlalchemy import Connection, Engine, create_engine, text
 from testcontainers.core.image import DockerImage
 from testcontainers.postgres import PostgresContainer
 
@@ -38,3 +38,17 @@ def connection(engine: Engine) -> Iterator[Connection]:
         transaction = connection.begin()
         yield connection
         transaction.rollback()
+
+
+@pytest.fixture
+def clean_index(engine: Engine) -> Iterator[Engine]:
+    def reset() -> None:
+        with engine.begin() as connection:
+            connection.execute(text("truncate chunks, qa_entries"))
+            connection.execute(
+                text("update index_state set index_version = 0, source_version = null")
+            )
+
+    reset()
+    yield engine
+    reset()
