@@ -1,0 +1,53 @@
+{
+  "cases": 37,
+  "runs": 5,
+  "passed_per_run": [
+    35,
+    37,
+    35,
+    37,
+    37
+  ],
+  "minimum_passed": 34,
+  "always_passed": [
+    "gap-A01",
+    "gap-A02",
+    "gap-A03",
+    "gap-A04",
+    "gap-A05",
+    "gap-A08",
+    "gap-A09",
+    "gap-A10",
+    "gap-A12",
+    "kb-G02",
+    "kb-G06",
+    "kb-G14",
+    "kb-G18",
+    "kb-G20",
+    "kb-G23",
+    "kb-G26",
+    "kb-G34",
+    "kb-G40",
+    "kb-G42",
+    "product-price-and-stock",
+    "product-price-ceiling",
+    "product-spec",
+    "product-lowercase-model",
+    "product-recommendation",
+    "out-of-stock-laptop",
+    "out-of-stock-headset",
+    "out-of-stock-mouse",
+    "follow-up-needs-context",
+    "follow-up-product",
+    "english-question",
+    "bulk-purchase-asks-for-contact",
+    "lead-created-after-contact",
+    "lead-not-created-without-contact",
+    "spec-not-listed"
+  ],
+  "sometimes_failed": {
+    "gap-A06": 1,
+    "gap-A07": 1,
+    "gap-A11": 2
+  }
+}
