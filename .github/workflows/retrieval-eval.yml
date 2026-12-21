@@ -1,0 +1,35 @@
+name: retrieval-eval
+
+on:
+  pull_request:
+    paths:
+      - packages/core/**
+      - kb/**
+      - evals/**
+      - migrations/**
+      - uv.lock
+      - .github/workflows/retrieval-eval.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: retrieval-eval-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  retrieval-eval:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      DEEPINFRA_API_KEY: ${{ secrets.DEEPINFRA_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: make sync
+      - run: make up
+      - run: make migrate
+      - run: make reindex
+      - run: make eval-retrieval

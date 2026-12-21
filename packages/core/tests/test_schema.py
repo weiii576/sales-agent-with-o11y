@@ -104,19 +104,3 @@ def test_nearest_chunk_by_cosine_distance_comes_first(connection: Connection) ->
     ).scalars()
 
     assert list(ordered) == ["near", "far"]
-
-
-def test_two_character_chinese_word_is_found_by_bigram_search(connection: Connection) -> None:
-    connection.execute(
-        insert(Chunk),
-        [
-            _chunk("warranty", "耳機類產品保固一年，自發票日起算。", 0),
-            _chunk("shipping", "單筆訂單滿額免運費。", 1),
-        ],
-    )
-
-    found = connection.execute(
-        select(Chunk.chunk_id).where(Chunk.embedded_text.like(text("likequery('保固')")))
-    ).scalars()
-
-    assert list(found) == ["warranty"]

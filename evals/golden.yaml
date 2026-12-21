@@ -1,0 +1,252 @@
+- id: G01
+  question: 耳機壞了可以免費修嗎
+  expected_doc_ids: [kb/policies/warranty-earphones.md]
+- id: G02
+  question: 耳機保固多久？
+  expected_doc_ids: [kb/policies/warranty-earphones.md]
+- id: G03
+  question: 耳機的耳塞套有保固嗎
+  expected_doc_ids: [kb/policies/warranty-earphones.md]
+- id: G04
+  question: 一邊耳機不見了可以單買嗎
+  expected_doc_ids: [kb/policies/warranty-earphones.md]
+- id: G05
+  question: 筆電電池蓄電變很差可以換新的嗎
+  expected_doc_ids: [kb/policies/warranty-laptops.md, kb/guides/laptop-battery-care.md]
+- id: G06
+  question: 我住澎湖，筆電保固維修到府收送要運費嗎？
+  expected_doc_ids: [kb/policies/warranty-laptops.md]
+- id: G07
+  question: 筆電螢幕有亮點可以換嗎
+  expected_doc_ids: [kb/policies/warranty-laptops.md]
+- id: G08
+  question: 手機摔到螢幕破掉，保固內可以免費換嗎？
+  expected_doc_ids: [kb/policies/warranty-phones-tablets.md, kb/policies/aurora-care.md]
+- id: G09
+  question: 手機送修前要先做什麼
+  expected_doc_ids: [kb/policies/warranty-phones-tablets.md, kb/policies/repair.md]
+- id: G10
+  question: 平板的觸控筆壞了保固多久
+  expected_doc_ids: [kb/policies/warranty-phones-tablets.md]
+- id: G11
+  question: 行動電源保固多久？
+  expected_doc_ids: [kb/policies/warranty-wearables-accessories.md]
+- id: G12
+  question: 手錶錶帶斷了有保固嗎
+  expected_doc_ids: [kb/policies/warranty-wearables-accessories.md]
+- id: G13
+  question: 滑鼠壞了要寄去哪裡修，運費誰出
+  expected_doc_ids: [kb/policies/warranty-wearables-accessories.md]
+- id: G14
+  question: 藍牙耳機拆封試戴過還能退貨嗎？
+  expected_doc_ids: [kb/policies/returns.md]
+- id: G15
+  question: 買回來不喜歡可以退嗎
+  expected_doc_ids: [kb/policies/returns.md]
+- id: G16
+  question: 收到的東西是壞的怎麼辦
+  expected_doc_ids: [kb/policies/returns.md]
+- id: G17
+  question: 在門市買的可以七天內退嗎
+  expected_doc_ids: [kb/policies/returns.md]
+- id: G18
+  question: 退貨之後多久會收到退款？
+  expected_doc_ids: [kb/policies/refunds.md]
+- id: G19
+  question: 我用分期買的，退貨錢怎麼退
+  expected_doc_ids: [kb/policies/refunds.md]
+- id: G20
+  question: 買多少錢可以免運？
+  expected_doc_ids: [kb/policies/shipping.md]
+- id: G21
+  question: 下單後幾天會到
+  expected_doc_ids: [kb/policies/shipping.md]
+- id: G22
+  question: 沒人在家收不到貨會怎樣
+  expected_doc_ids: [kb/policies/shipping.md]
+- id: G23
+  question: 可以分 24 期零利率嗎？
+  expected_doc_ids: [kb/policies/payment.md]
+- id: G24
+  question: 刷卡一直失敗怎麼辦
+  expected_doc_ids: [kb/policies/payment.md]
+- id: G25
+  question: 轉帳要在幾天內匯款
+  expected_doc_ids: [kb/policies/payment.md]
+- id: G26
+  question: 會員點數會過期嗎？
+  expected_doc_ids: [kb/policies/membership.md]
+- id: G27
+  question: 點數怎麼折抵
+  expected_doc_ids: [kb/policies/membership.md]
+- id: G28
+  question: 怎樣可以升級金卡
+  expected_doc_ids: [kb/policies/membership.md]
+- id: G29
+  question: 生日有什麼優惠
+  expected_doc_ids: [kb/policies/membership.md]
+- id: G30
+  question: 現在有全館九折的活動嗎？
+  expected_doc_ids: [kb/policies/promotions.md]
+- id: G31
+  question: 買手機可以加購耳機嗎
+  expected_doc_ids: [kb/policies/promotions.md]
+- id: G32
+  question: 手機買了三個禮拜，還能加購 AuroraCare 嗎？
+  expected_doc_ids: [kb/policies/aurora-care.md]
+- id: G33
+  question: 延長保固摔壞螢幕要自己付多少
+  expected_doc_ids: [kb/policies/aurora-care.md]
+- id: G34
+  question: 送修大概要多久才會好？
+  expected_doc_ids: [kb/policies/repair.md]
+- id: G35
+  question: 過保了修理要多少錢
+  expected_doc_ids: [kb/policies/repair.md]
+- id: G36
+  question: 訂單下錯了可以改地址嗎
+  expected_doc_ids: [kb/policies/order-changes.md]
+- id: G37
+  question: 預購的東西可以取消嗎
+  expected_doc_ids: [kb/policies/order-changes.md]
+- id: G38
+  question: 發票會寄紙本嗎
+  expected_doc_ids: [kb/policies/invoice.md]
+- id: G39
+  question: 發票可以捐出去嗎
+  expected_doc_ids: [kb/policies/invoice.md]
+- id: G40
+  question: 週日晚上打客服專線有人接嗎？
+  expected_doc_ids: [kb/policies/stores.md]
+- id: G41
+  question: 台中有門市嗎
+  expected_doc_ids: [kb/policies/stores.md]
+- id: G42
+  question: 耳機連不上手機怎麼辦
+  expected_doc_ids: [kb/guides/bluetooth-pairing.md]
+- id: G43
+  question: 耳機只有一邊有聲音
+  expected_doc_ids: [kb/guides/bluetooth-pairing.md, kb/policies/warranty-earphones.md]
+- id: G44
+  question: 筆電一直插著電會不會傷電池
+  expected_doc_ids: [kb/guides/laptop-battery-care.md]
+- id: G45
+  question: 換新手機舊資料怎麼搬過去
+  expected_doc_ids: [kb/guides/phone-data-transfer.md]
+- id: G46
+  question: 手錶可以配 iPhone 嗎
+  expected_doc_ids: [kb/guides/watch-setup.md]
+- id: G47
+  question: 65W 的充電器可以充 AuroraBook 14 Pro 嗎
+  expected_doc_ids: [kb/guides/charger-compatibility.md]
+- id: G48
+  question: 行動電源可以幫筆電充電嗎
+  expected_doc_ids: [kb/guides/charger-compatibility.md, kb/products/ac-pb20.md]
+- id: G49
+  question: AX-200 可以同時連手機跟電腦嗎
+  expected_doc_ids: [kb/products/ax-200.md]
+- id: G50
+  question: AH-700 打遊戲會不會有延遲
+  expected_doc_ids: [kb/products/ah-700.md]
+- id: G51
+  question: AB-16 Studio 適合剪影片嗎
+  expected_doc_ids: [kb/products/ab-16-studio.md]
+- id: G52
+  question: AW-2 Sport 游泳可以戴嗎
+  expected_doc_ids: [kb/products/aw-2-sport.md]
+- id: G53
+  question: 哪一款行動電源可以磁吸
+  expected_doc_ids: [kb/products/ac-pb5-mag.md]
+- id: G54
+  question: AK-75 鍵盤可以換軸嗎
+  expected_doc_ids: [kb/products/ak-75.md]
+- id: G55
+  question: AP-7 Ultra 的相機有望遠嗎
+  expected_doc_ids: [kb/products/ap-7-ultra.md]
+- id: G56
+  question: AT-8 Mini 可以插 SIM 卡上網嗎
+  expected_doc_ids: [kb/products/at-8-mini.md]
+- id: G57
+  question: 有沒有適合跑步戴的耳機
+  expected_doc_ids: [kb/products/ax-50.md]
+- id: G58
+  question: AC-GaN140 有幾個孔
+  expected_doc_ids: [kb/products/ac-gan140.md]
+- id: G59
+  question: ax-300 pro 可以無線充電嗎
+  expected_doc_ids: [kb/products/ax-300-pro.md]
+- id: G60
+  question: AB-14 Air 多重
+  expected_doc_ids: [kb/products/ab-14-air.md]
+- id: G61
+  question: AC-PB10 可以帶上飛機嗎
+  expected_doc_ids: [kb/products/ac-pb10.md]
+- id: G62
+  question: AC-PB20 有幾個 USB-C
+  expected_doc_ids: [kb/products/ac-pb20.md]
+- id: G63
+  question: AP-7 Pro 防水嗎
+  expected_doc_ids: [kb/products/ap-7-pro.md]
+- id: G64
+  question: AP-7 有無線充電嗎
+  expected_doc_ids: [kb/products/ap-7.md]
+- id: G65
+  question: AP-5 Lite 可以插記憶卡嗎
+  expected_doc_ids: [kb/products/ap-5-lite.md]
+- id: G66
+  question: AB-14 Pro 螢幕是 OLED 嗎
+  expected_doc_ids: [kb/products/ab-14-pro.md]
+- id: G67
+  question: AB-15 Go 記憶體可以加嗎
+  expected_doc_ids: [kb/products/ab-15-go.md]
+- id: G68
+  question: AB-16 Game 螢幕更新率多少
+  expected_doc_ids: [kb/products/ab-16-game.md]
+- id: G69
+  question: AW-2 續航幾天
+  expected_doc_ids: [kb/products/aw-2.md]
+- id: G70
+  question: AW-Band 6 有 GPS 嗎
+  expected_doc_ids: [kb/products/aw-band-6.md]
+- id: G71
+  question: AX-100 防水等級
+  expected_doc_ids: [kb/products/ax-100.md]
+- id: G72
+  question: AX-50 電池可以用多久
+  expected_doc_ids: [kb/products/ax-50.md]
+- id: G73
+  question: AH-500 可以接線聽嗎
+  expected_doc_ids: [kb/products/ah-500.md]
+- id: G74
+  question: AT-11 有附觸控筆嗎
+  expected_doc_ids: [kb/products/at-11.md]
+- id: G75
+  question: AT-13 Pro 多重
+  expected_doc_ids: [kb/products/at-13-pro.md]
+- id: G76
+  question: AK-M3 是靜音的嗎
+  expected_doc_ids: [kb/products/ak-m3.md]
+- id: G77
+  question: AK-M1 Lite 用什麼電池
+  expected_doc_ids: [kb/products/ak-m1-lite.md]
+- id: G78
+  question: AC-GaN65 插頭可以收嗎
+  expected_doc_ids: [kb/products/ac-gan65.md]
+- id: G79
+  question: AC-C100 線多長
+  expected_doc_ids: [kb/products/ac-c100.md]
+- id: G80
+  question: 手錶保固多久
+  expected_doc_ids: [kb/policies/warranty-wearables-accessories.md]
+- id: G81
+  question: 平板保固多久
+  expected_doc_ids: [kb/policies/warranty-phones-tablets.md]
+- id: G82
+  question: 筆電保固幾年
+  expected_doc_ids: [kb/policies/warranty-laptops.md]
+- id: G83
+  question: 鍵盤保固
+  expected_doc_ids: [kb/policies/warranty-wearables-accessories.md]
+- id: G84
+  question: 充電線壞了可以換嗎
+  expected_doc_ids: [kb/policies/warranty-wearables-accessories.md, kb/policies/warranty-phones-tablets.md]

@@ -37,7 +37,7 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 [tool.mypy]
 strict = true
 python_version = "3.13"
-files = ["packages/core/src", "apps/api/src", "scripts"]
+files = ["packages/core/src", "apps/api/src", "scripts", "evals"]
 
 [[tool.mypy.overrides]]
 module = ["pgvector.*"]

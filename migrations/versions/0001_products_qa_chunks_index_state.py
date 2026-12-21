@@ -15,7 +15,6 @@ EMBEDDING_DIMENSIONS = 1024
 
 def upgrade() -> None:
     op.execute("CREATE EXTENSION IF NOT EXISTS vector")
-    op.execute("CREATE EXTENSION IF NOT EXISTS pg_bigm")
 
     op.create_table(
         "products",
@@ -87,13 +86,6 @@ def upgrade() -> None:
         ["embedding"],
         postgresql_using="hnsw",
         postgresql_ops={"embedding": "vector_cosine_ops"},
-    )
-    op.create_index(
-        "ix_chunks_embedded_text_bigm",
-        "chunks",
-        ["embedded_text"],
-        postgresql_using="gin",
-        postgresql_ops={"embedded_text": "gin_bigm_ops"},
     )
 
     op.create_table(

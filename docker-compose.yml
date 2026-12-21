@@ -1,6 +1,6 @@
 services:
   db:
-    build: docker/postgres
+    image: pgvector/pgvector:0.8.2-pg17
     environment:
       POSTGRES_USER: sales
       POSTGRES_PASSWORD: sales
