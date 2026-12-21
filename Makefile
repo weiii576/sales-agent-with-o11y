@@ -1,20 +1,13 @@
-.PHONY: sync up down db-check db-shell migrate seed reindex product-pages api lint fmt typecheck test check hooks secrets-scan
-
-PSQL = docker compose exec -T db psql -U sales -d sales -v ON_ERROR_STOP=1
+.PHONY: sync up down db-shell migrate seed reindex eval-retrieval eval-retrieval-all product-pages api lint fmt typecheck test check hooks secrets-scan
 
 sync:
 	uv sync --locked
 
 up:
-	docker compose up -d --build --wait
+	docker compose up -d --wait
 
 down:
 	docker compose down
-
-db-check:
-	@test "$$($(PSQL) -Atc "select count(*) from pg_available_extensions where name in ('vector', 'pg_bigm')")" = "2" \
-		&& echo "db-check ok: vector and pg_bigm are installable" \
-		|| (echo "db-check failed: vector or pg_bigm is missing from the image" && exit 1)
 
 db-shell:
 	docker compose exec db psql -U sales -d sales
@@ -27,6 +20,12 @@ seed:
 
 reindex:
 	APP_VERSION=$$(git rev-parse --short HEAD) uv run python -m sales_core.index.cli $(if $(DOC),--doc $(DOC))
+
+eval-retrieval:
+	uv run python evals/retrieval_eval.py --check-baseline
+
+eval-retrieval-all:
+	uv run python evals/retrieval_eval.py --all-variants
 
 product-pages:
 	uv run --env-file .env python scripts/generate_product_pages.py seeds/products.yaml kb/products

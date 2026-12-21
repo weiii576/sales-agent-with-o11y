@@ -94,12 +94,6 @@ class Chunk(Base):
             postgresql_using="hnsw",
             postgresql_ops={"embedding": "vector_cosine_ops"},
         ),
-        Index(
-            "ix_chunks_embedded_text_bigm",
-            "embedded_text",
-            postgresql_using="gin",
-            postgresql_ops={"embedded_text": "gin_bigm_ops"},
-        ),
     )
 
     chunk_id: Mapped[str] = mapped_column(Text, primary_key=True)

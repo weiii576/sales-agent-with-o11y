@@ -1,0 +1,11 @@
+{
+  "variant": "vector+rerank",
+  "questions": 84,
+  "hits_at_top": 82,
+  "hits_in_results": 83,
+  "hits_in_candidates": 84,
+  "mean_reciprocal_rank": 0.982,
+  "missed": [
+    "G64"
+  ]
+}

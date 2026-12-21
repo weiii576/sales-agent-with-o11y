@@ -4,7 +4,8 @@ import os
 import httpx
 import pytest
 from sales_core.db.models import EMBEDDING_DIMENSIONS
-from sales_core.index.embeddings import DeepInfraEmbedder, EmbeddingError
+from sales_core.deepinfra import DeepInfraError
+from sales_core.index.embeddings import DeepInfraEmbedder
 
 LIVE_KEY = os.environ.get("DEEPINFRA_API_KEY")
 
@@ -36,7 +37,7 @@ def test_texts_are_sent_in_batches_and_returned_in_order() -> None:
 
 
 def test_rate_limited_request_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("sales_core.index.embeddings.time.sleep", lambda seconds: None)
+    monkeypatch.setattr("sales_core.deepinfra.time.sleep", lambda seconds: None)
     statuses = iter([429, 503, 200])
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -58,7 +59,7 @@ def test_rejected_request_fails_without_retrying() -> None:
 
     embedder = DeepInfraEmbedder("key", "model", client=_client(httpx.MockTransport(handler)))
 
-    with pytest.raises(EmbeddingError, match="HTTP 401"):
+    with pytest.raises(DeepInfraError, match="HTTP 401"):
         embedder.embed(["a"])
     assert calls == 1
 
@@ -69,7 +70,7 @@ def test_vectors_of_the_wrong_size_are_refused() -> None:
 
     embedder = DeepInfraEmbedder("key", "model", client=_client(httpx.MockTransport(handler)))
 
-    with pytest.raises(EmbeddingError, match="768"):
+    with pytest.raises(DeepInfraError, match="768"):
         embedder.embed(["a"])
 
 

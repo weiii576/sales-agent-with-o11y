@@ -13,4 +13,5 @@ class Settings(BaseSettings):
     app_version: str = "dev"
     deepinfra_api_key: SecretStr | None = None
     embedding_model: str = "BAAI/bge-m3"
+    rerank_model: str = "Qwen/Qwen3-Reranker-4B"
     kb_dir: Path = Path("kb")

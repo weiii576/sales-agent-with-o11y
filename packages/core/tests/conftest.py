@@ -5,7 +5,6 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import Connection, Engine, create_engine, text
-from testcontainers.core.image import DockerImage
 from testcontainers.postgres import PostgresContainer
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -13,9 +12,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 
 @pytest.fixture(scope="session")
 def alembic_config() -> Iterator[Config]:
-    image = DockerImage(path=str(REPO_ROOT / "docker" / "postgres"), tag="sales-agent-db:test")
-    image.build()
-    with PostgresContainer(str(image), driver="psycopg") as postgres:
+    with PostgresContainer("pgvector/pgvector:0.8.2-pg17", driver="psycopg") as postgres:
         config = Config(str(REPO_ROOT / "alembic.ini"))
         config.set_main_option("script_location", str(REPO_ROOT / "migrations"))
         config.set_main_option("sqlalchemy.url", postgres.get_connection_url())
