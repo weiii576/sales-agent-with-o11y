@@ -22,6 +22,8 @@ jobs:
           enable-cache: true
       - run: make sync
       - run: make check
+        env:
+          DEEPINFRA_API_KEY: ${{ secrets.DEEPINFRA_API_KEY }}
 
   secrets:
     runs-on: ubuntu-latest
