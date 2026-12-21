@@ -5,9 +5,9 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import Connection, Engine, create_engine, text
-from testcontainers.postgres import PostgresContainer
+from testcontainers.community.postgres import PostgresContainer
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+REPO_ROOT = Path(__file__).resolve().parent
 
 
 @pytest.fixture(scope="session")
@@ -49,3 +49,25 @@ def clean_index(engine: Engine) -> Iterator[Engine]:
     reset()
     yield engine
     reset()
+
+
+@pytest.fixture(autouse=True)
+def tracing_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    for variable in ("LANGSMITH_TRACING", "LANGSMITH_TRACING_V2", "LANGCHAIN_TRACING_V2"):
+        monkeypatch.setenv(variable, "false")
+
+
+@pytest.fixture
+def clean_database(clean_index: Engine) -> Iterator[Engine]:
+    def reset() -> None:
+        with clean_index.begin() as connection:
+            connection.execute(text("truncate products, leads, turns"))
+
+    reset()
+    yield clean_index
+    reset()
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    return "asyncio"
