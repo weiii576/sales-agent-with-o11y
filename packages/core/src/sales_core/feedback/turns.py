@@ -1,10 +1,84 @@
 import uuid
+from dataclasses import dataclass
 
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import Engine, select, update
 from sqlalchemy.dialects.postgresql import insert
 
+from sales_core.agent.outcome import TurnOutcome
+from sales_core.agent.text import mask_contact_details
 from sales_core.db.models import Turn
 from sales_core.index.embeddings import Embedder
+
+EARLIER_MESSAGES_KEPT = 3
+
+
+class SourceRef(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    chunk_id: str
+    doc_id: str
+
+
+class TurnRecord(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    answer: str
+    abstained: bool
+    cited: tuple[SourceRef, ...]
+    retrieved: tuple[SourceRef, ...]
+
+    @property
+    def source_doc_ids(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(ref.doc_id for ref in (*self.cited, *self.retrieved)))
+
+
+@dataclass(frozen=True)
+class ReviewedTurn:
+    message: str
+    earlier_messages: tuple[str, ...]
+    record: TurnRecord | None
+
+
+def turn_record(outcome: TurnOutcome) -> TurnRecord:
+    return TurnRecord(
+        answer=mask_contact_details(outcome.answer),
+        abstained=outcome.abstained,
+        cited=tuple(
+            SourceRef(chunk_id=citation.chunk_id, doc_id=citation.doc_id)
+            for citation in outcome.citations
+        ),
+        retrieved=tuple(
+            SourceRef(chunk_id=passage.chunk_id, doc_id=passage.doc_id)
+            for record in outcome.searches
+            for passage in record.passages
+        ),
+    )
+
+
+def reviewed_turn(engine: Engine, run_id: uuid.UUID) -> ReviewedTurn | None:
+    with engine.connect() as connection:
+        turn = connection.execute(
+            select(Turn.thread_id, Turn.message, Turn.outcome, Turn.created_at).where(
+                Turn.run_id == run_id
+            )
+        ).first()
+        if turn is None:
+            return None
+        earlier = connection.execute(
+            select(Turn.message)
+            .where(Turn.thread_id == turn.thread_id, Turn.created_at < turn.created_at)
+            .order_by(Turn.created_at.desc())
+            .limit(EARLIER_MESSAGES_KEPT)
+        ).scalars()
+        earlier_messages = tuple(
+            mask_contact_details(message) for message in reversed(list(earlier))
+        )
+    return ReviewedTurn(
+        message=mask_contact_details(turn.message),
+        earlier_messages=earlier_messages,
+        record=None if turn.outcome is None else TurnRecord.model_validate(turn.outcome),
+    )
 
 
 class TurnLog:
@@ -17,6 +91,11 @@ class TurnLog:
         statement = insert(Turn).values(run_id=run_id, thread_id=thread_id, message=message)
         with self._engine.begin() as connection:
             connection.execute(statement.on_conflict_do_nothing(index_elements=[Turn.run_id]))
+
+    def close(self, run_id: uuid.UUID, outcome: TurnOutcome) -> None:
+        record = turn_record(outcome).model_dump(mode="json")
+        with self._engine.begin() as connection:
+            connection.execute(update(Turn).where(Turn.run_id == run_id).values(outcome=record))
 
     def exists(self, run_id: uuid.UUID) -> bool:
         with self._engine.connect() as connection:

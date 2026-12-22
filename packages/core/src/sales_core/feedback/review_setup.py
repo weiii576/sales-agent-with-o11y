@@ -13,6 +13,8 @@ IS_WRONG = "is_wrong"
 FAILURE_TYPE = "failure_type"
 CORRECTION = "correction"
 EXPECTED_DOC = "expected_doc"
+KB_FIX_STATUS = "kb_fix_status"
+KB_FIX_STATUSES = ("proposed", "approved", "indexed", "verified", "returned", "ticketed")
 
 FAILURE_TYPES: dict[str, str] = {
     "A": "知識缺口：知識庫沒有這個資訊，要新增一筆問答。",
@@ -35,6 +37,12 @@ FEEDBACK_CONFIGS: dict[str, FeedbackConfig] = {
     },
     CORRECTION: {"type": "freeform"},
     EXPECTED_DOC: {"type": "freeform"},
+    KB_FIX_STATUS: {
+        "type": "categorical",
+        "categories": [
+            {"value": number, "label": label} for number, label in enumerate(KB_FIX_STATUSES)
+        ],
+    },
 }
 
 REVIEW_RUBRIC: list[AnnotationQueueRubricItem] = [

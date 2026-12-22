@@ -1,10 +1,12 @@
+import json
 from pathlib import Path
 
 import yaml
-from agent_eval import AgentCase, Baseline, CaseResult, build_baseline
+from agent_eval import AgentCase, Baseline, CaseResult, build_baseline, live_expectations
 from agent_eval import failures as case_failures
 from agent_eval import regressions as agent_regressions
-from retrieval_eval import Score
+from planted import ContentError, PlantedFailures, load_planted
+from retrieval_eval import GoldenExample, Score, load_examples, split_by_pin
 from retrieval_eval import regressions as retrieval_regressions
 from sales_core.agent.outcome import Citation, ToolName, TurnOutcome
 
@@ -149,3 +151,113 @@ def test_short_product_answer_full_of_model_numbers_counts_as_chinese() -> None:
     case = AgentCase(id="x", turns=["AP-7 Pro 的電池多大"])
 
     assert case_failures(case, _outcome("AP-7 Pro 的電池容量是 5200mAh。")) == ()
+
+
+def _regression_file(directory: Path, example_id: str, expected_doc_ids: list[str]) -> None:
+    directory.mkdir(exist_ok=True)
+    example = {
+        "id": example_id,
+        "question": "耳機類產品的保固期限是多久？",
+        "expected_doc_ids": expected_doc_ids,
+        "answer": "耳機類產品保固 18 個月。",
+        "should_abstain": False,
+        "failure_type": "B",
+        "source_trace_id": "01a29dd2-18fa-77fc-ba19-f9862fa60fac",
+    }
+    (directory / f"{example_id}.yaml").write_text(
+        yaml.safe_dump(example, allow_unicode=True), encoding="utf-8"
+    )
+
+
+def test_regression_examples_with_an_expected_document_join_the_golden_questions(
+    tmp_path: Path,
+) -> None:
+    golden = tmp_path / "golden.yaml"
+    golden.write_text(
+        "- {id: G01, question: 耳機保固多久？, expected_doc_ids: [kb/warranty.md]}\n", "utf-8"
+    )
+    _regression_file(tmp_path / "regression", "R-1", ["kb/warranty.md"])
+    _regression_file(tmp_path / "regression", "R-2", [])
+
+    examples = load_examples(golden, tmp_path / "regression")
+
+    assert [example.id for example in examples] == ["G01", "R-1"]
+
+
+def test_example_the_baseline_has_not_pinned_waits_outside_the_gate() -> None:
+    examples = [
+        GoldenExample(id=example_id, question="q", expected_doc_ids=["kb/a.md"])
+        for example_id in ("G01", "G02", "R-new")
+    ]
+
+    gated, waiting = split_by_pin(examples, ["G01", "G02", "R-deleted"])
+
+    assert [example.id for example in gated] == ["G01", "G02"]
+    assert [example.id for example in waiting] == ["R-new"]
+
+
+def test_retrieval_baseline_pins_exactly_the_examples_it_scored() -> None:
+    baseline = json.loads((EVALS / "retrieval_baseline.json").read_text("utf-8"))
+    example_ids = {example.id for example in load_examples()}
+
+    assert baseline["questions"] == len(baseline["pinned"])
+    assert set(baseline["pinned"]) <= example_ids
+
+
+def test_agent_cases_name_only_planted_failures_that_exist() -> None:
+    cases = [
+        AgentCase.model_validate(item)
+        for item in yaml.safe_load((EVALS / "agent_cases.yaml").read_text("utf-8"))
+    ]
+    named = {case.planted for case in cases if case.planted}
+
+    assert named and named <= set(load_planted().ids)
+
+
+def test_fixed_planted_error_no_longer_requires_the_wrong_value_in_the_answer(
+    tmp_path: Path,
+) -> None:
+    planted = PlantedFailures(
+        content_errors=[
+            ContentError(
+                id="B01",
+                doc_id="kb/warranty.md",
+                question="耳機保固多久？",
+                kb_says="耳機類產品保固 12 個月",
+                truth="耳機類產品保固 18 個月。",
+            )
+        ],
+        knowledge_gaps=[],
+    )
+    case = AgentCase(
+        id="kb-G02",
+        turns=["耳機保固多久？"],
+        abstained=False,
+        answer_mentions=[["12"]],
+        planted="B01",
+    )
+    document = tmp_path / "kb" / "warranty.md"
+    document.parent.mkdir()
+    fixed_answer = _outcome("耳機類產品保固 18 個月。")
+
+    document.write_text("# 保固\n\n耳機類產品保固 12 個月。\n", encoding="utf-8")
+    still_wrong = live_expectations(case, planted, tmp_path)
+    assert case_failures(still_wrong, fixed_answer) == ("answer mentions none of ['12']",)
+
+    document.write_text("# 保固\n\n耳機類產品保固 18 個月。\n", encoding="utf-8")
+    assert case_failures(live_expectations(case, planted, tmp_path), fixed_answer) == ()
+
+
+def test_planted_gap_answered_from_an_approved_answer_need_not_abstain() -> None:
+    gap = AgentCase(id="gap-A03", turns=["可以貨到付款嗎？"], abstained=True, planted="A03")
+    other = AgentCase(id="follow-up", turns=["可以貨到付款嗎？"], abstained=True)
+    answered = _outcome(
+        "一萬元以下可以貨到付款 [K1]。",
+        citations=(Citation("K1", "c1", "qa/0d3f6a1e-2b7c-4c55-9b0e-2f6f0a4f8e11", "問答"),),
+    )
+
+    assert case_failures(gap, answered) == ()
+    assert case_failures(gap, _outcome("一萬元以下可以貨到付款。")) == (
+        "abstained is False, expected True",
+    )
+    assert case_failures(other, answered) == ("abstained is False, expected True",)

@@ -1,7 +1,10 @@
 import asyncio
 import threading
 import uuid
+from collections.abc import Coroutine
 from dataclasses import dataclass
+from functools import cache
+from typing import Any
 
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.tracers import LangChainTracer
@@ -72,18 +75,25 @@ class LangSmithFeedbackSink:
         )
 
 
+@cache
+def _langsmith_loop() -> asyncio.AbstractEventLoop:
+    loop = asyncio.new_event_loop()
+    threading.Thread(target=loop.run_forever, name="langsmith-async-calls", daemon=True).start()
+    return loop
+
+
+def run_on_langsmith_loop[T](call: Coroutine[Any, Any, T]) -> T:
+    return asyncio.run_coroutine_threadsafe(call, _langsmith_loop()).result()
+
+
 class LangSmithReviewQueue:
     def __init__(self, tracing: Tracing, queue_id: uuid.UUID, extend_trace_retention: bool) -> None:
         self._tracing = tracing
         self._queue_id = queue_id
         self._extend_trace_retention = extend_trace_retention
-        self._loop = asyncio.new_event_loop()
-        threading.Thread(
-            target=self._loop.run_forever, name="langsmith-review-queue", daemon=True
-        ).start()
 
     def add(self, run_id: uuid.UUID) -> None:
-        asyncio.run_coroutine_threadsafe(self._add(run_id), self._loop).result()
+        run_on_langsmith_loop(self._add(run_id))
 
     async def _add(self, run_id: uuid.UUID) -> None:
         await self._tracing.client.annotation_queues.items.create(

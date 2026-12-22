@@ -24,13 +24,18 @@ class Settings(BaseSettings):
     error_queue_name: str = "執行錯誤"
     review_extends_trace_retention: bool = True
     judge_model: str = "Qwen/Qwen4-Max"
+    drafting_model: str = "Qwen/Qwen4-Max"
+    github_token: SecretStr | None = None
+    github_repository: str = "weiii576/sales-agent-with-o11y"
+    github_base_branch: str = "main"
+    loop_runs_regression_gates: bool = True
     judge_sample_rate: float = Field(default=1.0, ge=0, le=1)
     judge_agreement_threshold: float = Field(default=0.9, ge=0, le=1)
     user_id_salt: SecretStr = SecretStr("local-development")
     rephrase_similarity_threshold: float = Field(default=0.87, ge=0, le=1)
     chat_requests_per_minute: int = Field(default=20, ge=1)
 
-    @field_validator("deepinfra_api_key", "langsmith_api_key", mode="before")
+    @field_validator("deepinfra_api_key", "langsmith_api_key", "github_token", mode="before")
     @classmethod
     def _empty_key_is_missing(cls, value: object) -> object:
         return None if value == "" else value

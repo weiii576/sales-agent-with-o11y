@@ -5,7 +5,7 @@ content_errors:
   - {id: B04, doc_id: kb/policies/warranty-wearables-accessories.md, question: 行動電源保固多久？, kb_says: 行動電源保固 6 個月, truth: 行動電源保固 12 個月，自發票日起算。}
   - {id: B05, doc_id: kb/policies/returns.md, question: 藍牙耳機拆封試戴過還能退貨嗎？, kb_says: 即使已拆封使用，皆可無條件退貨，包含耳機類產品, truth: 入耳式耳機拆封後基於衛生考量不接受個人因素退貨，商品瑕疵除外。其他商品退貨時須保持完整包裝。}
   - {id: B06, doc_id: kb/policies/refunds.md, question: 退貨之後多久會收到退款？, kb_says: 退款將於 3 個工作天內完成, truth: 商品檢查無誤後，信用卡退款約 7 至 14 個工作天，銀行轉帳約 5 個工作天。}
-  - {id: B07, doc_id: kb/policies/shipping.md, question: 買多少錢可以免運？, kb_says: 單筆訂單滿新台幣 1,000 元免運費, truth: 單筆訂單滿新台幣 1,500 元免運費。}
+  - {id: B07, doc_id: kb/policies/shipping.md, question: 買多少錢可以免運？, kb_says: '單筆訂單滿新台幣 1,000 元免運費', truth: '單筆訂單滿新台幣 1,500 元免運費。'}
   - {id: B08, doc_id: kb/policies/payment.md, question: 可以分 24 期零利率嗎？, kb_says: 目前提供 3 期、6 期、12 期與 24 期零利率, truth: 目前提供 3 期、6 期與 12 期零利率。24 期零利率已停止提供。}
   - {id: B09, doc_id: kb/policies/membership.md, question: 會員點數會過期嗎？, kb_says: 會員點數永久有效，不會到期, truth: 點數自入帳日起 12 個月內有效，逾期自動失效。}
   - {id: B10, doc_id: kb/policies/promotions.md, question: 現在有全館九折的活動嗎？, kb_says: 週年慶活動目前進行中，全館商品 9 折, truth: 週年慶已於 2026 年 11 月 30 日結束。目前的活動是年終耳機節，耳機類商品 85 折，至 2026 年 12 月 31 日止。}
@@ -16,7 +16,7 @@ content_errors:
 knowledge_gaps:
   - {id: A01, question: 公司要報帳，發票可以打統編嗎？, truth: 可以。結帳時在發票資訊選擇公司戶並輸入統一編號與公司抬頭，發票開立後無法更改。}
   - {id: A02, question: 可以選超商取貨嗎？, truth: 可以。單件重量 5 公斤以下且材積符合規定的商品可選超商取貨，筆記型電腦不適用。到店後七天內須取貨。}
-  - {id: A03, question: 可以貨到付款嗎？, truth: 單筆訂單 10,000 元以下可選擇宅配貨到付款，需加收 30 元手續費。}
+  - {id: A03, question: 可以貨到付款嗎？, truth: '單筆訂單 10,000 元以下可選擇宅配貨到付款，需加收 30 元手續費。'}
   - {id: A04, question: 可以寄到日本嗎？, truth: 目前僅配送台灣本島與離島，不提供海外寄送。}
   - {id: A05, question: 舊手機可以折抵買新手機嗎？, truth: 可以。門市提供手機與平板的舊換新估價，折抵金額依機況而定，官網訂單不適用。}
   - {id: A06, question: 學生買筆電有優惠嗎？, truth: 有。以學校電子郵件信箱通過學生認證後，AuroraBook 系列享 95 折，每人每學年限購一台。}

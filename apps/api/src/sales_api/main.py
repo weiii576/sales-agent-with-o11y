@@ -79,6 +79,7 @@ def create_app(
         signals = turn_signals(outcome)
         flags = write_signals(opened.feedback, turn.run_id, signals)
         opened.jobs.judge(judge_task(turn.run_id, turn.message, outcome, flagged=bool(flags)))
+        opened.turn_log.close(turn.run_id, outcome)
         previous_run_id = opened.turn_log.rephrased_turn(turn.run_id)
         if previous_run_id is not None:
             record_later_signal(opened, previous_run_id, rephrased())

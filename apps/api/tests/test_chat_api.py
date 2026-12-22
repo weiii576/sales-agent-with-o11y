@@ -18,7 +18,7 @@ from sales_core.agent.tools import AgentTools
 from sales_core.db.models import Chunk, Product, SourceType, Turn
 from sales_core.detection.task import JudgeTask
 from sales_core.feedback.signals import Signal, SignalKey
-from sales_core.feedback.turns import TurnLog
+from sales_core.feedback.turns import TurnLog, reviewed_turn
 from sales_core.judging.judges import JudgedTurn
 from sales_core.retrieval.search import Retriever
 from sales_core.settings import Settings
@@ -168,6 +168,20 @@ def test_search_turn_writes_retrieval_signals_and_abstained(harness: Harness) ->
         Signal(SignalKey.RETRIEVAL_ROUNDS, 1),
         Signal(SignalKey.ABSTAINED, 0),
     ]
+
+
+def test_search_turn_stores_its_answer_and_the_document_it_cited(harness: Harness) -> None:
+    with harness.client(
+        tool_call_reply("search_knowledge", query="耳機的保固期限多久"),
+        AIMessage("耳機保固 12 個月 [K1]。"),
+    ) as client:
+        run_id = _run_id(_chat(client, "耳機保固多久？"))
+
+    turn = reviewed_turn(harness.engine, run_id)
+    assert turn is not None and turn.record is not None
+    assert turn.record.answer == "耳機保固 12 個月 [K1]。"
+    assert [ref.doc_id for ref in turn.record.cited] == ["kb/policies/warranty-earphones.md"]
+    assert turn.record.source_doc_ids == ("kb/policies/warranty-earphones.md",)
 
 
 def test_product_only_turn_writes_no_retrieval_signals(harness: Harness) -> None:
