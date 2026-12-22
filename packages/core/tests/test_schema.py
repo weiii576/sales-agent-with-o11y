@@ -50,7 +50,7 @@ def test_migrations_can_be_rolled_back_and_reapplied(
                 "where table_schema = 'procrastinate'"
             )
         ).scalar_one()
-    assert tables == 10
+    assert tables == 11
     assert index_state_rows == 1
     assert job_tables == 4
 
