@@ -14,6 +14,7 @@ from judge_eval import (
     load_cases,
     regressions,
     run_once,
+    stale,
     suspects,
 )
 from sales_core.feedback.signals import SignalKey
@@ -167,3 +168,19 @@ def test_committed_baseline_matches_the_case_file() -> None:
 
     assert {*committed.always_agreed, *committed.sometimes_disagreed} == names
     assert committed.judgments == len(names)
+
+
+def test_baseline_from_another_model_or_other_cases_must_be_rewritten() -> None:
+    assert stale(BASELINE, "judge-b", _run()) == [
+        "the baseline is for judge-a, this run used judge-b"
+    ]
+    assert stale(BASELINE, "judge-a", _run()[:-3]) == [
+        "the held-out cases changed since the baseline"
+    ]
+    assert stale(BASELINE, "judge-a", _run()) == []
+
+
+def test_baseline_written_for_an_older_prompt_must_be_rewritten() -> None:
+    older = BASELINE.model_copy(update={"prompt_versions": {"groundedness": "older"}})
+
+    assert stale(older, "judge-a", _run()) == ["a judge prompt changed since the baseline"]

@@ -50,7 +50,9 @@ async def production_services(settings: Settings) -> AsyncIterator[Services]:
                     ),
                     turn_log=TurnLog(engine, embedder, settings.rephrase_similarity_threshold),
                     feedback=(
-                        LangSmithFeedbackSink(tracing) if tracing else DiscardingFeedbackSink()
+                        LangSmithFeedbackSink(tracing, background=True)
+                        if tracing
+                        else DiscardingFeedbackSink()
                     ),
                     jobs=QueuedDetectionJobs(job_app),
                 )

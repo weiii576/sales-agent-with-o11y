@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
@@ -27,16 +27,14 @@ RETRY_STALLED_JOBS = "retry_stalled_jobs"
 RETRY = procrastinate.RetryStrategy(max_attempts=5, exponential_wait=4)
 
 
-def register_tasks(app: procrastinate.App, detection: Detection, flush: Callable[[], None]) -> None:
+def register_tasks(app: procrastinate.App, detection: Detection) -> None:
     @app.task(name=JUDGE_TURN, retry=RETRY)
     def judge_turn(task: dict[str, Any]) -> None:
         detection.judge_turn(JudgeTask.model_validate(task))
-        flush()
 
     @app.task(name=REQUEST_REVIEW, retry=RETRY)
     def request_review(run_id: str) -> None:
         detection.request_review(uuid.UUID(run_id))
-        flush()
 
     @app.periodic(cron="* * * * *")
     @app.task(name=RETRY_STALLED_JOBS, queueing_lock=RETRY_STALLED_JOBS)
@@ -51,26 +49,25 @@ async def retry_jobs_of_dead_workers(app: procrastinate.App) -> None:
 
 
 @contextmanager
-def production_detection(settings: Settings) -> Iterator[tuple[Detection, Callable[[], None]]]:
+def production_detection(settings: Settings) -> Iterator[Detection]:
     if settings.deepinfra_api_key is None:
         raise RuntimeError("DEEPINFRA_API_KEY is not set, the judges cannot call their model")
     engine = make_engine(settings)
     client = make_client(settings.deepinfra_api_key.get_secret_value())
     tracing = connect_tracing(settings)
     try:
-        yield (
-            Detection(
-                store=DetectionStore(engine),
-                judge_model=DeepInfraJudgeModel(client, settings.judge_model),
-                feedback=LangSmithFeedbackSink(tracing) if tracing else DiscardingFeedbackSink(),
-                review_queue=connect_review_queue(tracing, settings) if tracing else None,
-                sample_rate=settings.judge_sample_rate,
+        yield Detection(
+            store=DetectionStore(engine),
+            judge_model=DeepInfraJudgeModel(client, settings.judge_model),
+            feedback=(
+                LangSmithFeedbackSink(tracing, background=False)
+                if tracing
+                else DiscardingFeedbackSink()
             ),
-            tracing.client.flush if tracing else lambda: None,
+            review_queue=connect_review_queue(tracing, settings) if tracing else None,
+            sample_rate=settings.judge_sample_rate,
         )
     finally:
-        if tracing is not None:
-            tracing.client.flush()
         client.close()
         engine.dispose()
 
@@ -87,8 +84,8 @@ def main() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     settings = Settings()
     app = make_job_app(settings)
-    with production_detection(settings) as (detection, flush):
-        register_tasks(app, detection, flush)
+    with production_detection(settings) as detection:
+        register_tasks(app, detection)
         asyncio.run(run_worker(app))
 
 

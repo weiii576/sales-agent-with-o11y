@@ -27,8 +27,14 @@ def make_job_app(settings: Settings) -> procrastinate.App:
     )
 
 
+class JobSchemaMissingError(RuntimeError):
+    pass
+
+
 class QueuedDetectionJobs:
     def __init__(self, app: procrastinate.App) -> None:
+        if not app.check_connection():
+            raise JobSchemaMissingError("the job queue tables are missing, run make migrate")
         self._app = app
 
     def judge(self, task: JudgeTask) -> None:

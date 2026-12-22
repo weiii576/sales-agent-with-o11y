@@ -71,15 +71,16 @@ def create_app(
             )
 
     def record_signals(opened: Services, run_id: uuid.UUID, signals: Sequence[Signal]) -> None:
-        if write_signals(opened.feedback, run_id, signals):
+        if review_flags(signals):
             opened.jobs.request_review(run_id)
+        write_signals(opened.feedback, run_id, signals)
 
     def record_turn(opened: Services, turn: TurnRequest, outcome: TurnOutcome) -> None:
         signals = turn_signals(outcome)
+        record_signals(opened, turn.run_id, signals)
         opened.jobs.judge(
             judge_task(turn.run_id, turn.message, outcome, flagged=bool(review_flags(signals)))
         )
-        record_signals(opened, turn.run_id, signals)
         previous_run_id = opened.turn_log.rephrased_turn(turn.run_id)
         if previous_run_id is not None:
             record_signals(opened, previous_run_id, [rephrased()])

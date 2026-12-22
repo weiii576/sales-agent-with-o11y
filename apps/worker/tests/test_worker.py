@@ -48,7 +48,6 @@ class Rig:
     jobs: QueuedDetectionJobs
     sink: RecordingFeedbackSink = field(default_factory=RecordingFeedbackSink)
     queue: RecordingReviewQueue = field(default_factory=RecordingReviewQueue)
-    flushes: list[None] = field(default_factory=list)
 
     def work(self, model: ScriptedJudgeModel, *, sample_rate: float = 1.0) -> None:
         asyncio.run(self._drain(self._worker_app(model, sample_rate)))
@@ -88,7 +87,7 @@ class Rig:
             review_queue=self.queue,
             sample_rate=sample_rate,
         )
-        register_tasks(app, detection, lambda: self.flushes.append(None))
+        register_tasks(app, detection)
         return app
 
     @staticmethod
@@ -140,7 +139,6 @@ def test_queued_judge_task_is_judged_by_the_worker(rig: Rig) -> None:
     assert rig.judge_scores(task.run_id) == dict.fromkeys(JUDGE_KEYS, 1)
     assert rig.queue.added == []
     assert rig.job_states() == [("judge_turn", "succeeded", 1)]
-    assert rig.flushes
 
 
 def test_judge_sees_the_turn_exactly_as_it_was_queued(rig: Rig) -> None:

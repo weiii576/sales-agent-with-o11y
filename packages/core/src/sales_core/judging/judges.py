@@ -40,7 +40,7 @@ class Judge:
     @property
     def prompt_version(self) -> str:
         digest = hashlib.sha256()
-        for part in (self.system_prompt, *self.sections, NO_TOOL_OUTPUT):
+        for part in (self.system_prompt, self.user_prompt(_SAMPLE_TURN), NO_TOOL_OUTPUT):
             digest.update(part.encode("utf-8"))
             digest.update(b"\x00")
         return digest.hexdigest()[:12]
@@ -53,6 +53,12 @@ class Judge:
         }
         return "\n\n".join(f"【{section}】\n{bodies[section]}" for section in self.sections)
 
+
+_SAMPLE_TURN = JudgedTurn(
+    question="question",
+    tool_outputs=(ToolOutput(tool="tool", arguments="{}", content="content"),),
+    answer="answer",
+)
 
 JUDGES: tuple[Judge, ...] = (
     Judge(
@@ -114,10 +120,12 @@ def parse_judge_output(text: str) -> tuple[bool, str]:
     if start == -1:
         raise JudgeOutputError(f"the judge returned no JSON object: {text[:200]!r}")
     try:
-        first_object, _ = json.JSONDecoder().raw_decode(text, start)
+        first_object, end = json.JSONDecoder().raw_decode(text, start)
         output = _JudgeOutput.model_validate(first_object)
     except (json.JSONDecodeError, ValidationError) as error:
         raise JudgeOutputError(f"the judge returned malformed output: {text[:200]!r}") from error
+    if text[end:].strip().strip("`"):
+        raise JudgeOutputError(f"the judge wrote text after its verdict: {text[:200]!r}")
     return output.verdict == "pass", output.reason.strip()
 
 

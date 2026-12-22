@@ -37,15 +37,15 @@ class Detection:
         self._sample_rate = sample_rate
 
     def judge_turn(self, task: JudgeTask) -> None:
+        self._store.hold(task)
         if not self._must_judge(task):
-            self._store.hold(task)
             logger.info("run %s was not sampled, its judge task is held", task.run_id)
             return
         if self._judge(task):
             self._send_to_review(task.run_id)
 
     def request_review(self, run_id: uuid.UUID) -> None:
-        self._store.request_review(run_id)
+        self._store.record_review_request(run_id)
         held = self._store.held_task(run_id)
         if held is not None:
             self._judge(held)
@@ -82,7 +82,7 @@ class Detection:
         return flags
 
     def _send_to_review(self, run_id: uuid.UUID) -> None:
-        self._store.request_review(run_id)
+        self._store.record_review_request(run_id)
         if self._review_queue is None:
             logger.info("run %s needs review, no review queue is configured", run_id)
             return

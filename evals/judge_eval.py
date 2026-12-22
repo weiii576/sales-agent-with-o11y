@@ -244,6 +244,17 @@ def suspects(baseline: Baseline, judgments: list[Judgment]) -> list[Judgment]:
     ]
 
 
+def stale(baseline: Baseline, model: str, judgments: list[Judgment]) -> list[str]:
+    found: list[str] = []
+    if baseline.model != model:
+        found.append(f"the baseline is for {baseline.model}, this run used {model}")
+    if baseline.prompt_versions != {judge.key: judge.prompt_version for judge in JUDGES}:
+        found.append("a judge prompt changed since the baseline")
+    if {*baseline.always_agreed, *baseline.sometimes_disagreed} != {j.name for j in judgments}:
+        found.append("the held-out cases changed since the baseline")
+    return found
+
+
 def regressions(
     baseline: Baseline,
     threshold: float,
@@ -327,6 +338,11 @@ def main() -> None:
         print(f"wrote {BASELINE}")
     if arguments.check_baseline:
         baseline = Baseline.model_validate_json(BASELINE.read_text(encoding="utf-8"))
+        outdated = stale(baseline, models[0], runs[0])
+        if outdated:
+            raise SystemExit(
+                f"run make eval-judges-baseline and commit the result: {'; '.join(outdated)}"
+            )
         found = [
             problem
             for judgments in runs

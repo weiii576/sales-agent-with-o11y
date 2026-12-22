@@ -1,4 +1,5 @@
 import asyncio
+import threading
 import uuid
 from dataclasses import dataclass
 
@@ -48,8 +49,9 @@ def _source_info(signal: Signal) -> dict[str, str] | None:
 
 
 class LangSmithFeedbackSink:
-    def __init__(self, tracing: Tracing) -> None:
+    def __init__(self, tracing: Tracing, *, background: bool) -> None:
         self._tracing = tracing
+        self._background = background
 
     def write(self, run_id: uuid.UUID, signal: Signal) -> None:
         self._create(run_id, signal, identity=signal.key)
@@ -62,7 +64,8 @@ class LangSmithFeedbackSink:
             key=signal.key,
             score=signal.score,
             comment=mask_contact_details(signal.comment) if signal.comment else None,
-            trace_id=run_id,
+            run_id=None if self._background else run_id,
+            trace_id=run_id if self._background else None,
             session_id=self._tracing.project_id,
             feedback_id=uuid.uuid5(run_id, identity),
             feedback_source_type="model" if signal.judged_by else "api",
@@ -76,20 +79,25 @@ class LangSmithReviewQueue:
         self._tracing = tracing
         self._queue_id = queue_id
         self._extend_trace_retention = extend_trace_retention
+        self._loop = asyncio.new_event_loop()
+        threading.Thread(
+            target=self._loop.run_forever, name="langsmith-review-queue", daemon=True
+        ).start()
 
     def add(self, run_id: uuid.UUID) -> None:
-        asyncio.run(
-            self._tracing.client.annotation_queues.items.create(
-                str(self._queue_id),
-                items=[
-                    {
-                        "item_type": "RUN",
-                        "run_id": str(run_id),
-                        "session_id": str(self._tracing.project_id),
-                    }
-                ],
-                extend_trace_retention=self._extend_trace_retention,
-            )
+        asyncio.run_coroutine_threadsafe(self._add(run_id), self._loop).result()
+
+    async def _add(self, run_id: uuid.UUID) -> None:
+        await self._tracing.client.annotation_queues.items.create(
+            str(self._queue_id),
+            items=[
+                {
+                    "item_type": "RUN",
+                    "run_id": str(run_id),
+                    "session_id": str(self._tracing.project_id),
+                }
+            ],
+            extend_trace_retention=self._extend_trace_retention,
         )
 
 
@@ -97,10 +105,18 @@ class ReviewQueueMissingError(RuntimeError):
     pass
 
 
+class DuplicateQueueNameError(RuntimeError):
+    pass
+
+
 def find_queue_id(tracing: Tracing, name: str) -> uuid.UUID | None:
     matches = [
         queue.id for queue in tracing.client.list_annotation_queues(name=name) if queue.name == name
     ]
+    if len(matches) > 1:
+        raise DuplicateQueueNameError(
+            f"LangSmith has {len(matches)} annotation queues named {name!r}, delete all but one"
+        )
     return matches[0] if matches else None
 
 

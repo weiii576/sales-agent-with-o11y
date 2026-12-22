@@ -1,8 +1,10 @@
+import asyncio
 import uuid
+from types import SimpleNamespace
 from typing import Any, cast
 
 from langsmith import Client
-from sales_core.feedback.langsmith import LangSmithFeedbackSink, Tracing
+from sales_core.feedback.langsmith import LangSmithFeedbackSink, LangSmithReviewQueue, Tracing
 from sales_core.feedback.signals import JudgedBy, ReviewFlag, Signal, SignalKey
 
 RUN_ID = uuid.uuid4()
@@ -17,10 +19,10 @@ class FeedbackCapturingClient:
         self.created.append(feedback)
 
 
-def _sink() -> tuple[LangSmithFeedbackSink, FeedbackCapturingClient]:
+def _sink(*, background: bool = True) -> tuple[LangSmithFeedbackSink, FeedbackCapturingClient]:
     client = FeedbackCapturingClient()
     tracing = Tracing(client=cast(Client, client), project_name="test", project_id=PROJECT_ID)
-    return LangSmithFeedbackSink(tracing), client
+    return LangSmithFeedbackSink(tracing, background=background), client
 
 
 def test_judge_score_carries_the_judge_model_and_prompt_version() -> None:
@@ -60,6 +62,7 @@ def test_feedback_never_extends_trace_retention_and_names_the_project() -> None:
         assert feedback["extend_trace_retention"] is False
         assert feedback["session_id"] == PROJECT_ID
         assert feedback["trace_id"] == RUN_ID
+        assert feedback["run_id"] is None
 
 
 def test_rewriting_a_score_for_the_same_run_reuses_the_feedback_row() -> None:
@@ -101,3 +104,54 @@ def test_contact_details_in_a_judge_reason_are_masked() -> None:
     )
 
     assert "0912" not in client.created[0]["comment"]
+
+
+def test_worker_sink_writes_in_the_foreground_so_a_failed_write_fails_the_job() -> None:
+    sink, client = _sink(background=False)
+
+    sink.write(RUN_ID, Signal(SignalKey.GROUNDEDNESS, 1, "有依據。", JudgedBy("judge-a", "abc123")))
+
+    assert client.created[0]["run_id"] == RUN_ID
+    assert client.created[0]["trace_id"] is None
+    assert client.created[0]["session_id"] == PROJECT_ID
+    assert client.created[0]["extend_trace_retention"] is False
+
+
+class QueueCapturingClient:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+        self.loops: list[asyncio.AbstractEventLoop] = []
+        self.annotation_queues = SimpleNamespace(items=SimpleNamespace(create=self._create))
+
+    async def _create(self, queue_id: str, **request: Any) -> None:
+        self.loops.append(asyncio.get_running_loop())
+        self.calls.append({"queue_id": queue_id, **request})
+
+
+def test_review_queue_adds_the_run_as_a_run_item_of_the_project() -> None:
+    client = QueueCapturingClient()
+    tracing = Tracing(client=cast(Client, client), project_name="test", project_id=PROJECT_ID)
+    queue_id = uuid.uuid4()
+
+    LangSmithReviewQueue(tracing, queue_id, extend_trace_retention=True).add(RUN_ID)
+
+    assert client.calls == [
+        {
+            "queue_id": str(queue_id),
+            "items": [{"item_type": "RUN", "run_id": str(RUN_ID), "session_id": str(PROJECT_ID)}],
+            "extend_trace_retention": True,
+        }
+    ]
+
+
+def test_review_queue_reuses_one_event_loop_for_every_add() -> None:
+    client = QueueCapturingClient()
+    tracing = Tracing(client=cast(Client, client), project_name="test", project_id=PROJECT_ID)
+    queue = LangSmithReviewQueue(tracing, uuid.uuid4(), extend_trace_retention=False)
+
+    queue.add(RUN_ID)
+    queue.add(uuid.uuid4())
+
+    assert len(client.loops) == 2
+    assert client.loops[0] is client.loops[1]
+    assert not client.loops[0].is_closed()

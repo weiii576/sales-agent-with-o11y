@@ -1800,7 +1800,7 @@ requires-dist = [
     { name = "langsmith", specifier = ">=0.18.1" },
     { name = "opencc-python-reimplemented", specifier = ">=0.1.7" },
     { name = "pgvector", specifier = ">=0.3.6" },
-    { name = "procrastinate", specifier = ">=3.12.0" },
+    { name = "procrastinate", specifier = ">=3.12.0,<3.13" },
     { name = "psycopg", extras = ["binary", "pool"], specifier = ">=3.2" },
     { name = "pydantic-settings", specifier = ">=2.6" },
     { name = "pyyaml", specifier = ">=6.0" },
@@ -1818,7 +1818,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "procrastinate", specifier = ">=3.12.0" },
+    { name = "procrastinate", specifier = ">=3.12.0,<3.13" },
     { name = "sales-core", editable = "packages/core" },
 ]
 

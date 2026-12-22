@@ -58,7 +58,7 @@ class DetectionStore:
         with self._engine.begin() as connection:
             connection.execute(delete(HeldJudgeTask).where(HeldJudgeTask.run_id == run_id))
 
-    def request_review(self, run_id: uuid.UUID) -> None:
+    def record_review_request(self, run_id: uuid.UUID) -> None:
         with self._engine.begin() as connection:
             connection.execute(insert(ReviewRequest).values(run_id=run_id).on_conflict_do_nothing())
 

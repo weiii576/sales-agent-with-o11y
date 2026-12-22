@@ -291,6 +291,17 @@ def test_turn_the_user_flagged_before_its_judge_task_ran_is_judged(bench: Bench)
     assert bench.queue.added == [task.run_id]
 
 
+def test_turn_whose_judges_kept_failing_is_judged_when_the_user_flags_it(bench: Bench) -> None:
+    task = _task()
+    with pytest.raises(JudgeOutputError):
+        bench.detection(ScriptedJudgeModel(groundedness="我覺得還可以")).judge_turn(task)
+
+    bench.detection(ScriptedJudgeModel()).request_review(task.run_id)
+
+    assert set(bench.scores(task.run_id)) == set(JUDGE_KEYS)
+    assert bench.queue.added == [task.run_id]
+
+
 def test_sampling_keeps_about_the_configured_share_and_is_stable_per_run() -> None:
     run_ids = [uuid.UUID(int=number) for number in range(2000)]
 
