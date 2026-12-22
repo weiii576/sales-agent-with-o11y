@@ -1,4 +1,4 @@
-.PHONY: sync up down db-shell migrate seed reindex eval-retrieval eval-retrieval-all eval-agent eval-agent-baseline product-pages api lint fmt typecheck test check hooks secrets-scan
+.PHONY: sync up down db-shell migrate seed reindex eval-retrieval eval-retrieval-all eval-agent eval-agent-baseline product-pages api web web-install web-lint web-typecheck web-test web-build web-check lint fmt typecheck test check sse-fixtures hooks secrets-scan
 
 sync:
 	uv sync --locked
@@ -54,6 +54,9 @@ test:
 	uv run pytest
 
 check: lint typecheck test
+
+sse-fixtures:
+	UPDATE_SSE_FIXTURES=1 uv run pytest apps/api/tests/test_chat_api.py -k sse_stream_matches
 
 hooks:
 	uv run pre-commit install

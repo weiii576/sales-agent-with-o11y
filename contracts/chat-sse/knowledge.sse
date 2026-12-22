@@ -1,0 +1,135 @@
+event: started
+data: {"run_id":"0194f3a0-0000-7000-8000-000000000001","thread_id":"0194f3a0-0000-7000-8000-0000000000aa"}
+
+event: tool
+data: {"name":"search_knowledge"}
+
+event: token
+data: {"text":"耳"}
+
+event: token
+data: {"text":"機"}
+
+event: token
+data: {"text":"保"}
+
+event: token
+data: {"text":"固"}
+
+event: token
+data: {"text":" "}
+
+event: token
+data: {"text":"*"}
+
+event: token
+data: {"text":"*"}
+
+event: token
+data: {"text":"1"}
+
+event: token
+data: {"text":"2"}
+
+event: token
+data: {"text":" "}
+
+event: token
+data: {"text":"個"}
+
+event: token
+data: {"text":"月"}
+
+event: token
+data: {"text":"*"}
+
+event: token
+data: {"text":"*"}
+
+event: token
+data: {"text":" "}
+
+event: token
+data: {"text":"["}
+
+event: token
+data: {"text":"K"}
+
+event: token
+data: {"text":"1"}
+
+event: token
+data: {"text":"]"}
+
+event: token
+data: {"text":"。"}
+
+event: token
+data: {"text":"\n"}
+
+event: token
+data: {"text":"\n"}
+
+event: token
+data: {"text":"-"}
+
+event: token
+data: {"text":" "}
+
+event: token
+data: {"text":"自"}
+
+event: token
+data: {"text":"發"}
+
+event: token
+data: {"text":"票"}
+
+event: token
+data: {"text":"日"}
+
+event: token
+data: {"text":"起"}
+
+event: token
+data: {"text":"算"}
+
+event: token
+data: {"text":"\n"}
+
+event: token
+data: {"text":"-"}
+
+event: token
+data: {"text":" "}
+
+event: token
+data: {"text":"人"}
+
+event: token
+data: {"text":"為"}
+
+event: token
+data: {"text":"損"}
+
+event: token
+data: {"text":"壞"}
+
+event: token
+data: {"text":"不"}
+
+event: token
+data: {"text":"在"}
+
+event: token
+data: {"text":"範"}
+
+event: token
+data: {"text":"圍"}
+
+event: token
+data: {"text":"內"}
+
+event: final
+data: {"answer":"耳機保固 **12 個月** [K1]。\n\n- 自發票日起算\n- 人為損壞不在範圍內","citations":[{"marker":"K1","doc_id":"kb/policies/warranty-earphones.md","title":"耳機類產品保固｜保固期限"}],"abstained":false}
+
