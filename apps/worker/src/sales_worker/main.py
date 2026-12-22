@@ -3,7 +3,8 @@ import logging
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Any
+from pathlib import Path
+from typing import Any, Protocol
 
 import procrastinate
 from sales_core.db.engine import make_engine
@@ -18,16 +19,25 @@ from sales_core.feedback.langsmith import (
     connect_tracing,
 )
 from sales_core.feedback.signals import DiscardingFeedbackSink
+from sales_core.fixes.cli import describe_report, missing_requirements, production_loop
+from sales_core.fixes.loop import LoopReport
 from sales_core.judging.deepinfra import DeepInfraJudgeModel
 from sales_core.settings import Settings
 
 logger = logging.getLogger(__name__)
 
 RETRY_STALLED_JOBS = "retry_stalled_jobs"
+ADVANCE_REVIEW_CASES = "advance_review_cases"
 RETRY = procrastinate.RetryStrategy(max_attempts=5, exponential_wait=4)
 
 
-def register_tasks(app: procrastinate.App, detection: Detection) -> None:
+class ReviewCaseLoop(Protocol):
+    def run(self) -> LoopReport: ...
+
+
+def register_tasks(
+    app: procrastinate.App, detection: Detection, fix_loop: ReviewCaseLoop | None = None
+) -> None:
     @app.task(name=JUDGE_TURN, retry=RETRY)
     def judge_turn(task: dict[str, Any]) -> None:
         parsed = JudgeTask.model_validate(task)
@@ -43,6 +53,13 @@ def register_tasks(app: procrastinate.App, detection: Detection) -> None:
     @app.task(name=RETRY_STALLED_JOBS, queueing_lock=RETRY_STALLED_JOBS)
     async def retry_stalled_jobs(timestamp: int) -> None:
         await retry_jobs_of_dead_workers(app)
+
+    @app.periodic(cron="*/10 * * * *")
+    @app.task(name=ADVANCE_REVIEW_CASES, queueing_lock=ADVANCE_REVIEW_CASES)
+    def advance_review_cases(timestamp: int) -> None:
+        if fix_loop is None:
+            return
+        logger.info("review cases:\n%s", describe_report(fix_loop.run()))
 
 
 @contextmanager
@@ -95,8 +112,13 @@ def main() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     settings = Settings()
     app = make_job_app(settings)
-    with production_detection(settings) as detection:
-        register_tasks(app, detection)
+    for need in missing_requirements(settings):
+        logger.warning("review cases are not advanced, the loop needs %s", need)
+    with (
+        production_detection(settings) as detection,
+        production_loop(settings, Path.cwd()) as fix_loop,
+    ):
+        register_tasks(app, detection, fix_loop)
         asyncio.run(run_worker(app))
 
 

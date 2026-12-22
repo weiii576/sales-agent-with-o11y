@@ -1,4 +1,4 @@
-.PHONY: sync up down db-shell migrate seed reindex langsmith-setup eval-retrieval eval-retrieval-all eval-agent eval-agent-baseline eval-judges eval-judges-baseline product-pages api worker web web-install web-lint web-typecheck web-test web-build web-check lint fmt typecheck test check sse-fixtures hooks secrets-scan
+.PHONY: sync up down db-shell migrate seed reindex langsmith-setup loop qa-list qa-approve qa-retire eval-retrieval eval-retrieval-baseline eval-retrieval-all eval-agent eval-agent-baseline eval-judges eval-judges-baseline product-pages api worker web web-install web-lint web-typecheck web-test web-build web-check lint fmt typecheck test check sse-fixtures hooks secrets-scan
 
 sync:
 	uv sync --locked
@@ -24,8 +24,23 @@ reindex:
 langsmith-setup:
 	uv run python -m sales_core.feedback.review_setup
 
+loop:
+	GITHUB_TOKEN=$${GITHUB_TOKEN:-$$(gh auth token 2>/dev/null)} APP_VERSION=$$(git rev-parse --short HEAD) uv run python -m sales_core.fixes.cli
+
+qa-list:
+	uv run python -m sales_core.fixes.answers list $(if $(STATUS),--status $(STATUS))
+
+qa-approve:
+	APP_VERSION=$$(git rev-parse --short HEAD) uv run python -m sales_core.fixes.answers approve --id $(ID) --by $(BY)
+
+qa-retire:
+	APP_VERSION=$$(git rev-parse --short HEAD) uv run python -m sales_core.fixes.answers retire --id $(ID)
+
 eval-retrieval:
 	uv run python evals/retrieval_eval.py --check-baseline
+
+eval-retrieval-baseline:
+	uv run python evals/retrieval_eval.py --write-baseline
 
 eval-retrieval-all:
 	uv run python evals/retrieval_eval.py --all-variants

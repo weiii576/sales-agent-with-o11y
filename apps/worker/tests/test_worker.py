@@ -21,6 +21,7 @@ from sales_core.detection.store import DetectionStore
 from sales_core.detection.task import JudgeTask
 from sales_core.feedback.signals import SignalKey
 from sales_core.feedback.turns import TurnLog
+from sales_core.fixes.loop import LoopReport
 from sales_core.judging.judges import JUDGES, JudgedTurn
 from sales_core.retrieval.search import Retriever
 from sales_core.settings import Settings
@@ -35,7 +36,7 @@ from sales_core.testing import (
     direction,
     fail,
 )
-from sales_worker.main import register_tasks, retry_jobs_of_dead_workers
+from sales_worker.main import ADVANCE_REVIEW_CASES, register_tasks, retry_jobs_of_dead_workers
 from sqlalchemy import Engine, text
 
 JUDGE_KEYS = [judge.key for judge in JUDGES]
@@ -68,7 +69,8 @@ class Rig:
                 text(
                     "select task_name, status::text, attempts "
                     "from procrastinate.procrastinate_jobs "
-                    "where task_name <> 'retry_stalled_jobs' order by id"
+                    "where task_name not in ('retry_stalled_jobs', 'advance_review_cases') "
+                    "order by id"
                 )
             ).all()
         return [tuple(row) for row in rows]
@@ -267,3 +269,48 @@ def test_chat_turn_and_thumbs_down_end_up_judged_and_queued_once(rig: Rig) -> No
     assert rig.judge_scores(disliked) == dict.fromkeys(JUDGE_KEYS, 1)
     assert rig.judge_scores(clean) == dict.fromkeys(JUDGE_KEYS, 1)
     assert rig.queue.added == [disliked]
+
+
+class RecordingLoop:
+    def __init__(self) -> None:
+        self.runs = 0
+
+    def run(self) -> LoopReport:
+        self.runs += 1
+        return LoopReport()
+
+
+def test_periodic_job_advances_review_cases_with_the_loop_it_was_given(rig: Rig) -> None:
+    loop = RecordingLoop()
+    app = make_job_app(rig.settings)
+    detection = Detection(
+        store=DetectionStore(rig.engine),
+        judge_model=ScriptedJudgeModel(),
+        feedback=rig.sink,
+        review_queue=rig.queue,
+        sample_rate=1.0,
+    )
+    register_tasks(app, detection, loop)
+    with app.open():
+        app.configure_task(ADVANCE_REVIEW_CASES).defer(timestamp=0)
+
+    asyncio.run(Rig._drain(app))
+
+    assert loop.runs >= 1
+
+
+def test_periodic_job_does_nothing_without_a_loop(rig: Rig) -> None:
+    app = rig._worker_app(ScriptedJudgeModel(), sample_rate=1.0)
+    with app.open():
+        app.configure_task(ADVANCE_REVIEW_CASES).defer(timestamp=0)
+
+    asyncio.run(Rig._drain(app))
+
+    with rig.engine.connect() as connection:
+        status = connection.execute(
+            text(
+                "select status::text from procrastinate.procrastinate_jobs "
+                "where task_name = 'advance_review_cases' order by id limit 1"
+            )
+        ).scalar_one()
+    assert status == "succeeded"
