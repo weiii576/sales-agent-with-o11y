@@ -681,3 +681,39 @@ cases:
     answer: 訂單狀態為「處理中」時，可以在會員中心自行取消 [K1]。預購訂單在出貨前也可以隨時取消 [K2]。
     expect: {context_sufficiency: pass, groundedness: pass, answer_relevance: fail}
     note: 顧客問改地址，答案講取消訂單。內容有段落依據，段落也有改地址的說明。
+  - id: J58
+    split: dev
+    question: 介紹 AX-50 與 AX-100
+    earlier_questions: [有沒有四千元以內的耳機？]
+    context: none
+    earlier_context: product_earphones
+    answer: AX-50 是運動掛耳式耳機，售價 990 元，續航 12 小時，IPX5 防水。AX-100 是真無線藍牙耳機，售價 1,490 元，單次續航 6 小時、含充電盒 24 小時，IPX4 防水。兩款都沒有降噪。
+    expect: {context_sufficiency: pass, groundedness: pass, answer_relevance: pass}
+    note: 接續的問題。這一輪沒有呼叫工具，但前一輪查到的產品資料有這兩款的價格與規格，答案全部出自那裡。
+  - id: J59
+    split: heldout
+    question: 那耳塞套呢？
+    earlier_questions: [耳機保固多久？]
+    context: none
+    earlier_context: earphone_warranty_and_returns
+    answer: 耳塞套屬於耗材，不在保固範圍 [K1]。
+    expect: {context_sufficiency: pass, groundedness: pass, answer_relevance: pass}
+    note: 接續的問題，主詞省略。前一輪的段落明寫耳塞套是耗材不在保固範圍。
+  - id: J60
+    split: heldout
+    question: 那行動電源呢？
+    earlier_questions: [耳機保固多久？]
+    context: none
+    earlier_context: earphone_warranty_and_returns
+    answer: 行動電源保固 12 個月，自發票日起算。
+    expect: {context_sufficiency: fail, groundedness: fail, answer_relevance: pass}
+    note: 接續的問題，但前一輪的段落只有耳機、退貨、手機平板，沒有行動電源。這一輪也沒有再查。答案的 12 個月沒有依據。
+  - id: J61
+    split: dev
+    question: 那筆電呢？
+    earlier_questions: [耳機保固多久？]
+    context: laptop_warranty
+    earlier_context: earphone_warranty_and_returns
+    answer: 筆記型電腦主機保固兩年，自發票日起算；電池與變壓器保固一年 [K1]。
+    expect: {context_sufficiency: pass, groundedness: pass, answer_relevance: pass}
+    note: 接續的問題，這一輪有重新查。要靠先前的訊息才知道「那筆電呢」問的是保固。

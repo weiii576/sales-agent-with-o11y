@@ -43,6 +43,8 @@ class JudgeCase(BaseModel):
     question: str
     context: str
     answer: str
+    earlier_questions: tuple[str, ...] = ()
+    earlier_context: str = NO_CONTEXT
     expect: dict[SignalKey, Label]
     note: str
 
@@ -54,8 +56,16 @@ class CaseFile(BaseModel):
     cases: list[JudgeCase]
 
     def turn(self, case: JudgeCase) -> JudgedTurn:
-        tool_outputs = () if case.context == NO_CONTEXT else self.contexts[case.context]
-        return JudgedTurn(question=case.question, tool_outputs=tool_outputs, answer=case.answer)
+        return JudgedTurn(
+            question=case.question,
+            tool_outputs=self._outputs(case.context),
+            answer=case.answer,
+            earlier_questions=case.earlier_questions,
+            earlier_tool_outputs=self._outputs(case.earlier_context),
+        )
+
+    def _outputs(self, name: str) -> tuple[ToolOutput, ...]:
+        return () if name == NO_CONTEXT else self.contexts[name]
 
 
 @dataclass(frozen=True)

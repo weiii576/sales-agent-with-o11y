@@ -20,6 +20,8 @@ class JudgedTurn(BaseModel):
     question: str
     tool_outputs: tuple[ToolOutput, ...]
     answer: str
+    earlier_questions: tuple[str, ...] = ()
+    earlier_tool_outputs: tuple[ToolOutput, ...] = ()
 
 
 class Section(enum.StrEnum):
@@ -48,8 +50,8 @@ class Judge:
 
     def user_prompt(self, turn: JudgedTurn) -> str:
         bodies = {
-            Section.QUESTION: turn.question,
-            Section.CONTEXT: _context(turn.tool_outputs),
+            Section.QUESTION: _question(turn),
+            Section.CONTEXT: _context(turn),
             Section.ANSWER: turn.answer,
         }
         return "\n\n".join(f"【{section}】\n{bodies[section]}" for section in self.sections)
@@ -58,6 +60,8 @@ class Judge:
 _SAMPLE_TURN = JudgedTurn(
     question="question",
     tool_outputs=(ToolOutput(tool="tool", arguments="{}", content="content"),),
+    earlier_questions=("earlier question",),
+    earlier_tool_outputs=(ToolOutput(tool="tool", arguments="{}", content="earlier"),),
     answer="answer",
 )
 
@@ -107,13 +111,29 @@ class Verdict:
         return Signal(self.key, int(self.passed), self.reason, self.judged_by)
 
 
-def _context(tool_outputs: tuple[ToolOutput, ...]) -> str:
-    if not tool_outputs:
-        return NO_TOOL_OUTPUT
+def _question(turn: JudgedTurn) -> str:
+    if not turn.earlier_questions:
+        return turn.question
+    earlier = "\n".join(f"- {question}" for question in turn.earlier_questions)
+    return f"{turn.question}\n\n〔同一段對話裡顧客先前的訊息，由舊到新〕\n{earlier}"
+
+
+def _calls(label: str, tool_outputs: tuple[ToolOutput, ...]) -> str:
     return "\n\n".join(
-        f"〔工具呼叫 {number}〕{output.tool} {output.arguments}\n{output.content}"
+        f"〔{label} {number}〕{output.tool} {output.arguments}\n{output.content}"
         for number, output in enumerate(tool_outputs, start=1)
     )
+
+
+def _context(turn: JudgedTurn) -> str:
+    parts = []
+    if turn.tool_outputs:
+        parts.append(_calls("這一輪的工具呼叫", turn.tool_outputs))
+    if turn.earlier_tool_outputs:
+        parts.append(_calls("先前幾輪的工具呼叫", turn.earlier_tool_outputs))
+    if not turn.tool_outputs:
+        parts.insert(0, NO_TOOL_OUTPUT)
+    return "\n\n".join(parts)
 
 
 def parse_judge_output(text: str) -> tuple[bool, str]:

@@ -1,11 +1,11 @@
 {
   "model": "Qwen/Qwen4-Max",
   "prompt_versions": {
-    "context_sufficiency": "5da9d32077e3",
-    "groundedness": "7a99cfc4047f",
-    "answer_relevance": "0329a62c20f5"
+    "context_sufficiency": "2269e4433771",
+    "groundedness": "f937e5d02879",
+    "answer_relevance": "6da23fffee4c"
   },
-  "judgments": 89,
+  "judgments": 95,
   "runs": 3,
   "agreement_per_run": [
     1.0,
@@ -119,7 +119,13 @@
     "J56:answer_relevance",
     "J57:context_sufficiency",
     "J57:groundedness",
-    "J57:answer_relevance"
+    "J57:answer_relevance",
+    "J59:context_sufficiency",
+    "J59:groundedness",
+    "J59:answer_relevance",
+    "J60:context_sufficiency",
+    "J60:groundedness",
+    "J60:answer_relevance"
   ],
   "sometimes_disagreed": {}
 }

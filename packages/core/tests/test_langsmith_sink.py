@@ -1,5 +1,6 @@
 import asyncio
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -142,4 +143,18 @@ def test_review_queue_reuses_one_event_loop_for_every_add() -> None:
 
     assert len(client.loops) == 2
     assert client.loops[0] is client.loops[1]
+    assert not client.loops[0].is_closed()
+
+
+def test_review_queue_adds_from_many_threads_all_arrive_on_the_same_open_loop() -> None:
+    client = QueueCapturingClient()
+    tracing = Tracing(client=cast(Client, client), project_name="test", project_id=PROJECT_ID)
+    queue = LangSmithReviewQueue(tracing, uuid.uuid4(), extend_trace_retention=False)
+    run_ids = [uuid.uuid4() for _ in range(40)]
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(queue.add, run_ids))
+
+    assert sorted(call["items"][0]["run_id"] for call in client.calls) == sorted(map(str, run_ids))
+    assert len(set(client.loops)) == 1
     assert not client.loops[0].is_closed()
