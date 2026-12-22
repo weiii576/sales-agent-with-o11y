@@ -15,7 +15,16 @@ class SignalKey(enum.StrEnum):
     USER_SCORE = "user_score"
     REPHRASED = "rephrased"
     ESCALATED = "escalated"
+    CONTEXT_SUFFICIENCY = "context_sufficiency"
+    GROUNDEDNESS = "groundedness"
+    ANSWER_RELEVANCE = "answer_relevance"
     NEEDS_REVIEW = "needs_review"
+
+
+@dataclass(frozen=True)
+class JudgedBy:
+    model: str
+    prompt_version: str
 
 
 @dataclass(frozen=True)
@@ -23,14 +32,43 @@ class Signal:
     key: SignalKey
     score: float
     comment: str | None = None
+    judged_by: JudgedBy | None = None
 
 
-REVIEW_TRIGGERS: dict[SignalKey, float] = {
-    SignalKey.USER_SCORE: 0,
-    SignalKey.REPHRASED: 1,
-    SignalKey.ESCALATED: 1,
-    SignalKey.ABSTAINED: 1,
-}
+@dataclass(frozen=True)
+class ReviewTrigger:
+    conditions: tuple[tuple[SignalKey, float], ...]
+    explained_by: SignalKey | None = None
+
+    @property
+    def label(self) -> str:
+        return " and ".join(f"{key} = {score:g}" for key, score in self.conditions)
+
+
+REVIEW_TRIGGERS: tuple[ReviewTrigger, ...] = (
+    ReviewTrigger(((SignalKey.USER_SCORE, 0),)),
+    ReviewTrigger(((SignalKey.REPHRASED, 1),)),
+    ReviewTrigger(((SignalKey.ESCALATED, 1),)),
+    ReviewTrigger(((SignalKey.ABSTAINED, 1),)),
+    ReviewTrigger(
+        ((SignalKey.CONTEXT_SUFFICIENCY, 0),), explained_by=SignalKey.CONTEXT_SUFFICIENCY
+    ),
+    ReviewTrigger(
+        ((SignalKey.CONTEXT_SUFFICIENCY, 1), (SignalKey.GROUNDEDNESS, 0)),
+        explained_by=SignalKey.GROUNDEDNESS,
+    ),
+    ReviewTrigger(((SignalKey.ANSWER_RELEVANCE, 0),), explained_by=SignalKey.ANSWER_RELEVANCE),
+)
+
+
+@dataclass(frozen=True)
+class ReviewFlag:
+    trigger: str
+    reason: str | None = None
+
+    def as_signal(self) -> Signal:
+        comment = self.trigger if self.reason is None else f"{self.trigger}：{self.reason}"
+        return Signal(SignalKey.NEEDS_REVIEW, 1, comment)
 
 
 def turn_signals(outcome: TurnOutcome) -> tuple[Signal, ...]:
@@ -58,24 +96,39 @@ def rephrased() -> Signal:
     return Signal(SignalKey.REPHRASED, 1)
 
 
-def review_request(signal: Signal) -> Signal | None:
-    if REVIEW_TRIGGERS.get(signal.key) != signal.score:
-        return None
-    return Signal(SignalKey.NEEDS_REVIEW, 1, f"{signal.key} = {signal.score:g}")
+def review_flags(signals: Iterable[Signal]) -> tuple[ReviewFlag, ...]:
+    by_key = {signal.key: signal for signal in signals}
+    return tuple(
+        ReviewFlag(
+            trigger.label,
+            by_key[trigger.explained_by].comment if trigger.explained_by is not None else None,
+        )
+        for trigger in REVIEW_TRIGGERS
+        if all(key in by_key and by_key[key].score == score for key, score in trigger.conditions)
+    )
 
 
 class FeedbackSink(Protocol):
     def write(self, run_id: uuid.UUID, signal: Signal) -> None: ...
+
+    def flag(self, run_id: uuid.UUID, flag: ReviewFlag) -> None: ...
 
 
 class DiscardingFeedbackSink:
     def write(self, run_id: uuid.UUID, signal: Signal) -> None:
         return None
 
+    def flag(self, run_id: uuid.UUID, flag: ReviewFlag) -> None:
+        return None
 
-def write_signals(sink: FeedbackSink, run_id: uuid.UUID, signals: Iterable[Signal]) -> None:
-    for signal in signals:
+
+def write_signals(
+    sink: FeedbackSink, run_id: uuid.UUID, signals: Iterable[Signal]
+) -> tuple[ReviewFlag, ...]:
+    written = tuple(signals)
+    for signal in written:
         sink.write(run_id, signal)
-        review = review_request(signal)
-        if review is not None:
-            sink.write(run_id, review)
+    flags = review_flags(written)
+    for flag in flags:
+        sink.flag(run_id, flag)
+    return flags

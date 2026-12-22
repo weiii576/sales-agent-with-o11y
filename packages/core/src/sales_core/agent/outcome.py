@@ -1,4 +1,5 @@
 import enum
+import json
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -35,6 +36,14 @@ class SearchRecord(BaseModel):
     passages: tuple[Passage, ...]
 
 
+class ToolOutput(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    tool: str
+    arguments: str
+    content: str
+
+
 @dataclass(frozen=True)
 class Citation:
     marker: str
@@ -50,6 +59,7 @@ class TurnOutcome:
     abstained: bool
     tools_called: tuple[ToolName, ...]
     searches: tuple[SearchRecord, ...]
+    tool_outputs: tuple[ToolOutput, ...]
 
 
 def search_records(messages: Sequence[AnyMessage]) -> tuple[SearchRecord, ...]:
@@ -91,6 +101,24 @@ def citations(answer: str, messages: Sequence[AnyMessage]) -> tuple[Citation, ..
     )
 
 
+def tool_outputs(turn: Sequence[AnyMessage]) -> tuple[ToolOutput, ...]:
+    arguments = {
+        call["id"]: json.dumps(call["args"], ensure_ascii=False, sort_keys=True)
+        for message in turn
+        if isinstance(message, AIMessage)
+        for call in message.tool_calls
+    }
+    return tuple(
+        ToolOutput(
+            tool=message.name or "unknown",
+            arguments=arguments.get(message.tool_call_id, "{}"),
+            content=str(message.text),
+        )
+        for message in turn
+        if isinstance(message, ToolMessage)
+    )
+
+
 def turn_outcome(messages: Sequence[AnyMessage], abstained: bool) -> TurnOutcome:
     turn = current_turn(messages)
     final = turn[-1]
@@ -109,4 +137,5 @@ def turn_outcome(messages: Sequence[AnyMessage], abstained: bool) -> TurnOutcome
             if call["name"] in ToolName
         ),
         searches=search_records(turn),
+        tool_outputs=tool_outputs(turn),
     )

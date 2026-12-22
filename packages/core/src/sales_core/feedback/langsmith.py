@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 from dataclasses import dataclass
 
@@ -7,7 +8,7 @@ from langsmith import Client
 from langsmith.anonymizer import create_anonymizer
 
 from sales_core.agent.text import mask_contact_details
-from sales_core.feedback.signals import Signal, SignalKey
+from sales_core.feedback.signals import ReviewFlag, Signal, SignalKey
 from sales_core.settings import Settings
 
 _ANONYMIZER_DEPTH = 32
@@ -37,10 +38,13 @@ def connect_tracing(settings: Settings) -> Tracing | None:
     return Tracing(client=client, project_name=settings.langsmith_project, project_id=project.id)
 
 
-def _identity(signal: Signal) -> str:
-    if signal.key is SignalKey.NEEDS_REVIEW:
-        return f"{signal.key}:{signal.comment}"
-    return signal.key
+def _source_info(signal: Signal) -> dict[str, str] | None:
+    if signal.judged_by is None:
+        return None
+    return {
+        "judge_model": signal.judged_by.model,
+        "judge_prompt_version": signal.judged_by.prompt_version,
+    }
 
 
 class LangSmithFeedbackSink:
@@ -48,12 +52,63 @@ class LangSmithFeedbackSink:
         self._tracing = tracing
 
     def write(self, run_id: uuid.UUID, signal: Signal) -> None:
+        self._create(run_id, signal, identity=signal.key)
+
+    def flag(self, run_id: uuid.UUID, flag: ReviewFlag) -> None:
+        self._create(run_id, flag.as_signal(), identity=f"{SignalKey.NEEDS_REVIEW}:{flag.trigger}")
+
+    def _create(self, run_id: uuid.UUID, signal: Signal, identity: str) -> None:
         self._tracing.client.create_feedback(
             key=signal.key,
             score=signal.score,
             comment=mask_contact_details(signal.comment) if signal.comment else None,
             trace_id=run_id,
             session_id=self._tracing.project_id,
-            feedback_id=uuid.uuid5(run_id, _identity(signal)),
+            feedback_id=uuid.uuid5(run_id, identity),
+            feedback_source_type="model" if signal.judged_by else "api",
+            source_info=_source_info(signal),
             extend_trace_retention=False,
         )
+
+
+class LangSmithReviewQueue:
+    def __init__(self, tracing: Tracing, queue_id: uuid.UUID, extend_trace_retention: bool) -> None:
+        self._tracing = tracing
+        self._queue_id = queue_id
+        self._extend_trace_retention = extend_trace_retention
+
+    def add(self, run_id: uuid.UUID) -> None:
+        asyncio.run(
+            self._tracing.client.annotation_queues.items.create(
+                str(self._queue_id),
+                items=[
+                    {
+                        "item_type": "RUN",
+                        "run_id": str(run_id),
+                        "session_id": str(self._tracing.project_id),
+                    }
+                ],
+                extend_trace_retention=self._extend_trace_retention,
+            )
+        )
+
+
+class ReviewQueueMissingError(RuntimeError):
+    pass
+
+
+def find_queue_id(tracing: Tracing, name: str) -> uuid.UUID | None:
+    matches = [
+        queue.id for queue in tracing.client.list_annotation_queues(name=name) if queue.name == name
+    ]
+    return matches[0] if matches else None
+
+
+def connect_review_queue(tracing: Tracing, settings: Settings) -> LangSmithReviewQueue:
+    queue_id = find_queue_id(tracing, settings.review_queue_name)
+    if queue_id is None:
+        raise ReviewQueueMissingError(
+            f"LangSmith has no annotation queue named {settings.review_queue_name!r}, "
+            "run make langsmith-setup"
+        )
+    return LangSmithReviewQueue(tracing, queue_id, settings.review_extends_trace_retention)

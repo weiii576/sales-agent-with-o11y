@@ -11,7 +11,9 @@ from langchain_core.runnables import Runnable
 from pydantic import Field
 
 from sales_core.db.models import EMBEDDING_DIMENSIONS
-from sales_core.feedback.signals import Signal
+from sales_core.detection.task import JudgeTask
+from sales_core.feedback.signals import ReviewFlag, Signal, SignalKey
+from sales_core.judging.judges import JUDGES, Completion
 
 
 def direction(*weights: float) -> list[float]:
@@ -46,8 +48,61 @@ class RecordingFeedbackSink:
     def write(self, run_id: uuid.UUID, signal: Signal) -> None:
         self.written.append((run_id, signal))
 
+    def flag(self, run_id: uuid.UUID, flag: ReviewFlag) -> None:
+        self.written.append((run_id, flag.as_signal()))
+
     def for_run(self, run_id: uuid.UUID) -> list[Signal]:
         return [signal for written_run_id, signal in self.written if written_run_id == run_id]
+
+
+class RecordingReviewQueue:
+    def __init__(self) -> None:
+        self.added: list[uuid.UUID] = []
+        self.failures_before_success = 0
+
+    def add(self, run_id: uuid.UUID) -> None:
+        if self.failures_before_success > 0:
+            self.failures_before_success -= 1
+            raise ConnectionError("the review queue is unreachable")
+        self.added.append(run_id)
+
+
+class RecordingDetectionJobs:
+    def __init__(self) -> None:
+        self.judge_tasks: list[JudgeTask] = []
+        self.review_requests: list[uuid.UUID] = []
+
+    def judge(self, task: JudgeTask) -> None:
+        self.judge_tasks.append(task)
+
+    def request_review(self, run_id: uuid.UUID) -> None:
+        self.review_requests.append(run_id)
+
+
+class ScriptedJudgeModel:
+    name = "scripted-judge"
+
+    def __init__(self, **replies: str | list[str]) -> None:
+        self._replies = {
+            SignalKey(key): [reply] if isinstance(reply, str) else list(reply)
+            for key, reply in replies.items()
+        }
+        self.calls: list[SignalKey] = []
+        self.user_prompts: dict[SignalKey, str] = {}
+
+    def complete(self, system_prompt: str, user_prompt: str) -> Completion:
+        key = next(judge.key for judge in JUDGES if judge.system_prompt == system_prompt)
+        self.calls.append(key)
+        self.user_prompts[key] = user_prompt
+        replies = self._replies.get(key, [PASS])
+        return Completion(text=replies.pop(0) if len(replies) > 1 else replies[0], cost_usd=0.0)
+
+
+PASS = '{"reason": "符合條件。", "verdict": "pass"}'
+
+
+def fail(reason: str) -> str:
+    return json.dumps({"reason": reason, "verdict": "fail"}, ensure_ascii=False)
 
 
 def tool_call_reply(tool: str, /, **arguments: Any) -> AIMessage:

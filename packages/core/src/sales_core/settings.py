@@ -20,6 +20,12 @@ class Settings(BaseSettings):
     langsmith_api_key: SecretStr | None = None
     langsmith_endpoint: str = "https://aws.api.smith.langchain.com"
     langsmith_project: str = "sales-agent-dev"
+    review_queue_name: str = "待審核"
+    error_queue_name: str = "執行錯誤"
+    review_extends_trace_retention: bool = True
+    judge_model: str = "anthropic/claude-sonnet-5-5"
+    judge_sample_rate: float = Field(default=1.0, ge=0, le=1)
+    judge_agreement_threshold: float = Field(default=0.9, ge=0, le=1)
     user_id_salt: SecretStr = SecretStr("local-development")
     rephrase_similarity_threshold: float = Field(default=0.87, ge=0, le=1)
     chat_requests_per_minute: int = Field(default=20, ge=1)

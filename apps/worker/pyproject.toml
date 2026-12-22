@@ -1,0 +1,15 @@
+[project]
+name = "sales-worker"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = ["procrastinate>=3.12.0", "sales-core"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sales_worker"]
+
+[tool.uv.sources]
+sales-core = { workspace = true }

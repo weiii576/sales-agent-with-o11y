@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from functools import partial
 from typing import Annotated
@@ -11,10 +11,12 @@ from fastapi.responses import StreamingResponse
 from langsmith import uuid7
 from sales_core.agent.outcome import TurnOutcome
 from sales_core.agent.runner import AnswerToken, ToolStarted, TurnRequest, hashed_user_id
+from sales_core.detection.task import judge_task
 from sales_core.feedback.signals import (
     Signal,
     escalated,
     rephrased,
+    review_flags,
     turn_signals,
     user_score,
     write_signals,
@@ -68,11 +70,19 @@ def create_app(
                 headers={"Retry-After": "60"},
             )
 
-    def record_turn(opened: Services, run_id: uuid.UUID, outcome: TurnOutcome) -> None:
-        write_signals(opened.feedback, run_id, turn_signals(outcome))
-        previous_run_id = opened.turn_log.rephrased_turn(run_id)
+    def record_signals(opened: Services, run_id: uuid.UUID, signals: Sequence[Signal]) -> None:
+        if write_signals(opened.feedback, run_id, signals):
+            opened.jobs.request_review(run_id)
+
+    def record_turn(opened: Services, turn: TurnRequest, outcome: TurnOutcome) -> None:
+        signals = turn_signals(outcome)
+        opened.jobs.judge(
+            judge_task(turn.run_id, turn.message, outcome, flagged=bool(review_flags(signals)))
+        )
+        record_signals(opened, turn.run_id, signals)
+        previous_run_id = opened.turn_log.rephrased_turn(turn.run_id)
         if previous_run_id is not None:
-            write_signals(opened.feedback, previous_run_id, [rephrased()])
+            record_signals(opened, previous_run_id, [rephrased()])
 
     async def chat_events(opened: Services, turn: TurnRequest) -> AsyncIterator[ChatEvent]:
         yield StartedEvent(run_id=turn.run_id, thread_id=turn.thread_id)
@@ -87,7 +97,7 @@ def create_app(
                         yield final_event(outcome)
                         jobs.spawn(
                             "record_turn",
-                            partial(record_turn, opened, turn.run_id, outcome),
+                            partial(record_turn, opened, turn, outcome),
                         )
         except Exception:
             logger.exception("chat turn %s failed", turn.run_id)
@@ -96,7 +106,7 @@ def create_app(
     def write_run_signal(opened: Services, run_id: uuid.UUID, signal: Signal) -> Response:
         if not opened.turn_log.exists(run_id):
             raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown run_id")
-        write_signals(opened.feedback, run_id, [signal])
+        record_signals(opened, run_id, [signal])
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @app.get("/healthz")

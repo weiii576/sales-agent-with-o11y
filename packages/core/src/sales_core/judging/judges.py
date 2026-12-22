@@ -1,0 +1,126 @@
+import enum
+import hashlib
+import json
+from dataclasses import dataclass
+from typing import Literal, Protocol
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from sales_core.agent.outcome import ToolOutput
+from sales_core.feedback.signals import JudgedBy, Signal, SignalKey
+from sales_core.judging import prompts
+
+NO_TOOL_OUTPUT = "（這一輪沒有呼叫任何工具，沒有任何工具回傳的內容。）"
+
+
+class JudgedTurn(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    question: str
+    tool_outputs: tuple[ToolOutput, ...]
+    answer: str
+
+
+class Section(enum.StrEnum):
+    QUESTION = "顧客這一輪的訊息"
+    CONTEXT = "工具回傳的全部內容"
+    ANSWER = "客服的回覆"
+
+
+@dataclass(frozen=True)
+class Judge:
+    key: SignalKey
+    instructions: str
+    sections: tuple[Section, ...]
+
+    @property
+    def system_prompt(self) -> str:
+        return f"{self.instructions}\n\n{prompts.OUTPUT_FORMAT}"
+
+    @property
+    def prompt_version(self) -> str:
+        digest = hashlib.sha256()
+        for part in (self.system_prompt, *self.sections, NO_TOOL_OUTPUT):
+            digest.update(part.encode("utf-8"))
+            digest.update(b"\x00")
+        return digest.hexdigest()[:12]
+
+    def user_prompt(self, turn: JudgedTurn) -> str:
+        bodies = {
+            Section.QUESTION: turn.question,
+            Section.CONTEXT: _context(turn.tool_outputs),
+            Section.ANSWER: turn.answer,
+        }
+        return "\n\n".join(f"【{section}】\n{bodies[section]}" for section in self.sections)
+
+
+JUDGES: tuple[Judge, ...] = (
+    Judge(
+        SignalKey.CONTEXT_SUFFICIENCY,
+        prompts.CONTEXT_SUFFICIENCY,
+        (Section.QUESTION, Section.CONTEXT),
+    ),
+    Judge(SignalKey.GROUNDEDNESS, prompts.GROUNDEDNESS, (Section.CONTEXT, Section.ANSWER)),
+    Judge(SignalKey.ANSWER_RELEVANCE, prompts.ANSWER_RELEVANCE, (Section.QUESTION, Section.ANSWER)),
+)
+
+
+@dataclass(frozen=True)
+class Completion:
+    text: str
+    cost_usd: float
+
+
+class JudgeModel(Protocol):
+    @property
+    def name(self) -> str: ...
+
+    def complete(self, system_prompt: str, user_prompt: str) -> Completion: ...
+
+
+class JudgeOutputError(ValueError):
+    pass
+
+
+class _JudgeOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(min_length=1)
+    verdict: Literal["pass", "fail"]
+
+
+@dataclass(frozen=True)
+class Verdict:
+    key: SignalKey
+    passed: bool
+    reason: str
+    judged_by: JudgedBy
+
+    def as_signal(self) -> Signal:
+        return Signal(self.key, int(self.passed), self.reason, self.judged_by)
+
+
+def _context(tool_outputs: tuple[ToolOutput, ...]) -> str:
+    if not tool_outputs:
+        return NO_TOOL_OUTPUT
+    return "\n\n".join(
+        f"〔工具呼叫 {number}〕{output.tool} {output.arguments}\n{output.content}"
+        for number, output in enumerate(tool_outputs, start=1)
+    )
+
+
+def parse_judge_output(text: str) -> tuple[bool, str]:
+    start, end = text.find("{"), text.rfind("}")
+    if start == -1 or end < start:
+        raise JudgeOutputError(f"the judge returned no JSON object: {text[:200]!r}")
+    try:
+        output = _JudgeOutput.model_validate(json.loads(text[start : end + 1]))
+    except (json.JSONDecodeError, ValidationError) as error:
+        raise JudgeOutputError(f"the judge returned malformed output: {text[:200]!r}") from error
+    return output.verdict == "pass", output.reason.strip()
+
+
+def judge_turn(model: JudgeModel, judge: Judge, turn: JudgedTurn) -> Verdict:
+    completion = model.complete(judge.system_prompt, judge.user_prompt(turn))
+    passed, reason = parse_judge_output(completion.text)
+    return Verdict(judge.key, passed, reason, JudgedBy(model.name, judge.prompt_version))

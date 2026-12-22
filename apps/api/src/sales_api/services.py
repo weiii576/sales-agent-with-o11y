@@ -7,6 +7,7 @@ from sales_core.agent.tools import AgentTools
 from sales_core.checkpoint import open_checkpointer
 from sales_core.db.engine import make_engine
 from sales_core.deepinfra import make_client
+from sales_core.detection.jobs import DetectionJobs, QueuedDetectionJobs, make_job_app
 from sales_core.feedback.langsmith import LangSmithFeedbackSink, connect_tracing
 from sales_core.feedback.signals import DiscardingFeedbackSink, FeedbackSink
 from sales_core.feedback.turns import TurnLog
@@ -21,6 +22,7 @@ class Services:
     agent: Agent
     turn_log: TurnLog
     feedback: FeedbackSink
+    jobs: DetectionJobs
 
 
 @asynccontextmanager
@@ -33,20 +35,25 @@ async def production_services(settings: Settings) -> AsyncIterator[Services]:
     embedder = DeepInfraEmbedder(key, settings.embedding_model, client=client)
     reranker = DeepInfraReranker(key, settings.rerank_model, client=client)
     tracing = connect_tracing(settings)
+    job_app = make_job_app(settings)
     try:
         async with open_checkpointer(settings) as checkpointer:
-            yield Services(
-                agent=Agent.build(
-                    settings=settings,
-                    engine=engine,
-                    model=make_chat_model(settings),
-                    tools=AgentTools(engine, Retriever(engine, embedder, reranker)),
-                    checkpointer=checkpointer,
-                    tracing=tracing,
-                ),
-                turn_log=TurnLog(engine, embedder, settings.rephrase_similarity_threshold),
-                feedback=LangSmithFeedbackSink(tracing) if tracing else DiscardingFeedbackSink(),
-            )
+            with job_app.open():
+                yield Services(
+                    agent=Agent.build(
+                        settings=settings,
+                        engine=engine,
+                        model=make_chat_model(settings),
+                        tools=AgentTools(engine, Retriever(engine, embedder, reranker)),
+                        checkpointer=checkpointer,
+                        tracing=tracing,
+                    ),
+                    turn_log=TurnLog(engine, embedder, settings.rephrase_similarity_threshold),
+                    feedback=(
+                        LangSmithFeedbackSink(tracing) if tracing else DiscardingFeedbackSink()
+                    ),
+                    jobs=QueuedDetectionJobs(job_app),
+                )
     finally:
         if tracing is not None:
             tracing.client.flush()

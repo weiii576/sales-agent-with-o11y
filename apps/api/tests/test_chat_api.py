@@ -12,14 +12,18 @@ from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from sales_api.main import create_app
 from sales_api.services import Services
+from sales_core.agent.outcome import ToolOutput
 from sales_core.agent.runner import Agent
 from sales_core.agent.tools import AgentTools
 from sales_core.db.models import Chunk, Product, SourceType, Turn
+from sales_core.detection.task import JudgeTask
 from sales_core.feedback.signals import Signal, SignalKey
 from sales_core.feedback.turns import TurnLog
+from sales_core.judging.judges import JudgedTurn
 from sales_core.retrieval.search import Retriever
 from sales_core.settings import Settings
 from sales_core.testing import (
+    RecordingDetectionJobs,
     RecordingFeedbackSink,
     ScoresByContent,
     ScriptedChatModel,
@@ -41,6 +45,7 @@ QUESTION_VECTORS = {
 class Harness:
     engine: Engine
     sink: RecordingFeedbackSink
+    jobs: RecordingDetectionJobs
     settings: Settings
 
     @asynccontextmanager
@@ -58,6 +63,7 @@ class Harness:
             ),
             turn_log=TurnLog(self.engine, embedder, self.settings.rephrase_similarity_threshold),
             feedback=self.sink,
+            jobs=self.jobs,
         )
 
     def client(self, *replies: AIMessage, verdicts: list[bool] | None = None) -> TestClient:
@@ -94,6 +100,7 @@ def harness(clean_database: Engine) -> Iterator[Harness]:
     yield Harness(
         engine=clean_database,
         sink=RecordingFeedbackSink(),
+        jobs=RecordingDetectionJobs(),
         settings=Settings(_env_file=None, app_version="test", chat_requests_per_minute=5),
     )
 
@@ -394,3 +401,99 @@ def test_sse_stream_matches_the_fixture_the_web_client_parses(
         f"{fixture.name} no longer matches what /api/chat streams. "
         "Run make sse-fixtures, then update apps/web/lib/chat/events.ts to parse the new format."
     )
+
+
+def test_search_turn_is_handed_to_the_judges_with_its_question_context_and_answer(
+    harness: Harness,
+) -> None:
+    with harness.client(
+        tool_call_reply("search_knowledge", query="耳機的保固期限多久"),
+        AIMessage("耳機保固 12 個月 [K1]。"),
+    ) as client:
+        run_id = _run_id(_chat(client, "耳機保固多久？"))
+
+    assert harness.jobs.judge_tasks == [
+        JudgeTask(
+            run_id=run_id,
+            turn=JudgedTurn(
+                question="耳機保固多久？",
+                tool_outputs=(
+                    ToolOutput(
+                        tool="search_knowledge",
+                        arguments='{"query": "耳機的保固期限多久"}',
+                        content=f"[K1]\n{WARRANTY}",
+                    ),
+                ),
+                answer="耳機保固 12 個月 [K1]。",
+            ),
+            flagged=False,
+        )
+    ]
+    assert harness.jobs.review_requests == []
+
+
+def test_product_rows_are_part_of_what_the_judges_see(harness: Harness) -> None:
+    with harness.client(
+        tool_call_reply("lookup_product", model_number="AX-200"),
+        AIMessage("AX-200 售價 3,290 元。"),
+    ) as client:
+        _chat(client, "AX-200 多少錢？")
+
+    [output] = harness.jobs.judge_tasks[0].turn.tool_outputs
+    assert output.tool == "lookup_product"
+    assert output.arguments == '{"model_number": "AX-200"}'
+    assert '"價格（新台幣）": 3290' in output.content
+
+
+def test_turn_without_a_tool_call_is_handed_to_the_judges_with_no_context(
+    harness: Harness,
+) -> None:
+    with harness.client(AIMessage("您好。")) as client:
+        _chat(client, "嗨")
+
+    [task] = harness.jobs.judge_tasks
+    assert task.turn == JudgedTurn(question="嗨", tool_outputs=(), answer="您好。")
+    assert task.flagged is False
+
+
+def test_abstaining_turn_is_handed_to_the_judges_as_flagged_and_review_is_requested(
+    harness: Harness,
+) -> None:
+    with harness.client(
+        tool_call_reply("search_knowledge", query="可以寄到日本嗎"),
+        AIMessage("目前沒有這項資訊，需要轉接真人客服嗎？"),
+        verdicts=[True],
+    ) as client:
+        run_id = _run_id(_chat(client, "可以寄到日本嗎？"))
+
+    assert [task.flagged for task in harness.jobs.judge_tasks] == [True]
+    assert harness.jobs.review_requests == [run_id]
+
+
+def test_thumbs_down_and_escalation_request_review_and_thumbs_up_does_not(
+    harness: Harness,
+) -> None:
+    with harness.client(AIMessage("您好。"), AIMessage("您好。"), AIMessage("您好。")) as client:
+        disliked = _run_id(_chat(client, "嗨"))
+        liked = _run_id(_chat(client, "哈囉"))
+        escalated = _run_id(_chat(client, "有人在嗎"))
+        client.post("/api/feedback", json={"run_id": str(disliked), "score": 0})
+        client.post("/api/feedback", json={"run_id": str(liked), "score": 1})
+        client.post("/api/escalate", json={"run_id": str(escalated)})
+
+    assert harness.jobs.review_requests == [disliked, escalated]
+
+
+def test_rephrased_question_requests_review_of_the_previous_run(harness: Harness) -> None:
+    with harness.client(AIMessage("目前沒有這項資訊。"), AIMessage("目前沒有這項資訊。")) as client:
+        first = _chat(client, "可以貨到付款嗎？")
+        _chat(client, "我想要貨到付款可以嗎", thread_id=first[0][1]["thread_id"])
+
+    assert harness.jobs.review_requests == [_run_id(first)]
+
+
+def test_failed_turn_is_not_handed_to_the_judges(harness: Harness) -> None:
+    with harness.client() as client:
+        _chat(client, "嗨")
+
+    assert harness.jobs.judge_tasks == []
