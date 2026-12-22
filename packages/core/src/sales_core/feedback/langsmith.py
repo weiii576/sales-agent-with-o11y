@@ -49,9 +49,8 @@ def _source_info(signal: Signal) -> dict[str, str] | None:
 
 
 class LangSmithFeedbackSink:
-    def __init__(self, tracing: Tracing, *, background: bool) -> None:
+    def __init__(self, tracing: Tracing) -> None:
         self._tracing = tracing
-        self._background = background
 
     def write(self, run_id: uuid.UUID, signal: Signal) -> None:
         self._create(run_id, signal, identity=signal.key)
@@ -64,8 +63,7 @@ class LangSmithFeedbackSink:
             key=signal.key,
             score=signal.score,
             comment=mask_contact_details(signal.comment) if signal.comment else None,
-            run_id=None if self._background else run_id,
-            trace_id=run_id if self._background else None,
+            trace_id=run_id,
             session_id=self._tracing.project_id,
             feedback_id=uuid.uuid5(run_id, identity),
             feedback_source_type="model" if signal.judged_by else "api",

@@ -38,18 +38,30 @@ class Detection:
 
     def judge_turn(self, task: JudgeTask) -> None:
         self._store.hold(task)
+        if task.flagged:
+            self._store.record_review_request(task.run_id)
         if not self._must_judge(task):
             logger.info("run %s was not sampled, its judge task is held", task.run_id)
             return
-        if self._judge(task):
-            self._send_to_review(task.run_id)
+        self._judge_then_queue(task)
 
     def request_review(self, run_id: uuid.UUID) -> None:
         self._store.record_review_request(run_id)
         held = self._store.held_task(run_id)
-        if held is not None:
-            self._judge(held)
-        self._send_to_review(run_id)
+        if held is None:
+            self._send_to_review(run_id)
+        else:
+            self._judge_then_queue(held)
+
+    def _judge_then_queue(self, task: JudgeTask) -> None:
+        try:
+            flags = self._judge(task)
+        except Exception:
+            if self._store.review_requested(task.run_id):
+                self._send_to_review(task.run_id)
+            raise
+        if flags or self._store.review_requested(task.run_id):
+            self._send_to_review(task.run_id)
 
     def _must_judge(self, task: JudgeTask) -> bool:
         return (
@@ -67,13 +79,12 @@ class Detection:
             self._store.save_verdict(task.run_id, verdict)
             verdicts[judge.key] = verdict
             logger.info(
-                "run %s %s = %d by %s prompt %s: %s",
+                "run %s %s = %d by %s prompt %s",
                 task.run_id,
                 verdict.key,
                 verdict.passed,
                 verdict.judged_by.model,
                 verdict.judged_by.prompt_version,
-                verdict.reason,
             )
         flags = write_signals(
             self._feedback, task.run_id, [verdicts[judge.key].as_signal() for judge in JUDGES]

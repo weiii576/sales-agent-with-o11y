@@ -235,6 +235,20 @@ def build_baseline(model: str, runs: list[list[Judgment]]) -> Baseline:
     )
 
 
+def below_threshold(threshold: float, judgments: list[Judgment]) -> list[str]:
+    found: list[str] = []
+    for key, group in by_judge(judgments).items():
+        if not group:
+            continue
+        if agreement(group) < threshold:
+            found.append(f"{key} agreement {agreement(group):.3f} is below {threshold:.2f}")
+        expected_fails = [judgment for judgment in group if not judgment.expected_pass]
+        caught = sum(judgment.judged_pass is False for judgment in expected_fails)
+        if caught < threshold * len(expected_fails):
+            found.append(f"{key} caught {caught} of {len(expected_fails)} answers labeled fail")
+    return found
+
+
 def suspects(baseline: Baseline, judgments: list[Judgment]) -> list[Judgment]:
     always_agreed = set(baseline.always_agreed)
     return [
@@ -265,12 +279,11 @@ def regressions(
     errored = [judgment.name for judgment in judgments if judgment.errored]
     if errored:
         found.append(f"judgments could not run: {errored}")
-    for key, group in by_judge(judgments).items():
-        if agreement(group) < threshold:
-            found.append(f"{key} agreement {agreement(group):.3f} is below {threshold:.2f}")
-    floor = baseline.minimum_agreement - 1 / baseline.judgments
-    if agreement(judgments) < floor:
-        found.append(f"agreement {agreement(judgments):.3f} is below the baseline {floor:.3f}")
+    found.extend(below_threshold(threshold, judgments))
+    allowed = round((1 - baseline.minimum_agreement) * baseline.judgments) + 1
+    disagreements = sum(not judgment.agreed for judgment in judgments)
+    if disagreements > allowed:
+        found.append(f"{disagreements} disagreements, the baseline allows {allowed}")
     for judgment in suspects(baseline, judgments):
         repeats = [judgment, *rechecks.get(judgment.name, [])]
         disagreements = sum(not repeat.agreed for repeat in repeats)
@@ -330,6 +343,13 @@ def main() -> None:
         report_spread(name, runs, arguments.threshold)
 
     if arguments.write_baseline:
+        unfit = [
+            problem
+            for judgments in runs
+            for problem in below_threshold(arguments.threshold, judgments)
+        ] + [judgment.name for judgments in runs for judgment in judgments if judgment.errored]
+        if unfit:
+            raise SystemExit(f"no baseline written, the judges are not fit: {unfit}")
         baseline = build_baseline(models[0], runs)
         BASELINE.write_text(
             json.dumps(baseline.model_dump(), indent=2, ensure_ascii=False) + "\n",

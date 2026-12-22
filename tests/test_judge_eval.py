@@ -9,6 +9,7 @@ from judge_eval import (
     Baseline,
     Judgment,
     agreement,
+    below_threshold,
     build_baseline,
     judge_case,
     load_cases,
@@ -149,6 +150,16 @@ def test_judge_below_the_threshold_fails_the_gate() -> None:
     found = regressions(BASELINE, 0.9, run, rechecks)
 
     assert found == ["groundedness agreement 0.800 is below 0.90"]
+
+
+def test_judge_that_misses_bad_answers_fails_the_gate_even_with_high_agreement() -> None:
+    judgments = [_judgment(str(number), SignalKey.GROUNDEDNESS, True, True) for number in range(27)]
+    judgments += [
+        _judgment(f"bad{number}", SignalKey.GROUNDEDNESS, False, True) for number in (1, 2)
+    ]
+    judgments += [_judgment("bad3", SignalKey.GROUNDEDNESS, False, False)]
+
+    assert below_threshold(0.9, judgments) == ["groundedness caught 1 of 3 answers labeled fail"]
 
 
 def test_judgment_that_could_not_run_fails_the_gate() -> None:

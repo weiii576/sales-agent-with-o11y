@@ -30,11 +30,14 @@ RETRY = procrastinate.RetryStrategy(max_attempts=5, exponential_wait=4)
 def register_tasks(app: procrastinate.App, detection: Detection) -> None:
     @app.task(name=JUDGE_TURN, retry=RETRY)
     def judge_turn(task: dict[str, Any]) -> None:
-        detection.judge_turn(JudgeTask.model_validate(task))
+        parsed = JudgeTask.model_validate(task)
+        with logged_failure(JUDGE_TURN, parsed.run_id):
+            detection.judge_turn(parsed)
 
     @app.task(name=REQUEST_REVIEW, retry=RETRY)
     def request_review(run_id: str) -> None:
-        detection.request_review(uuid.UUID(run_id))
+        with logged_failure(REQUEST_REVIEW, uuid.UUID(run_id)):
+            detection.request_review(uuid.UUID(run_id))
 
     @app.periodic(cron="* * * * *")
     @app.task(name=RETRY_STALLED_JOBS, queueing_lock=RETRY_STALLED_JOBS)
@@ -42,10 +45,22 @@ def register_tasks(app: procrastinate.App, detection: Detection) -> None:
         await retry_jobs_of_dead_workers(app)
 
 
+@contextmanager
+def logged_failure(task_name: str, run_id: uuid.UUID) -> Iterator[None]:
+    try:
+        yield
+    except Exception as error:
+        logger.error("%s for run %s failed: %s", task_name, run_id, type(error).__name__)
+        raise
+
+
 async def retry_jobs_of_dead_workers(app: procrastinate.App) -> None:
     for job in await app.job_manager.get_stalled_jobs():
         logger.warning("job %s of task %s stalled, it is retried", job.id, job.task_name)
-        await app.job_manager.retry_job(job)
+        try:
+            await app.job_manager.retry_job(job)
+        except Exception:
+            logger.exception("job %s could not be retried", job.id)
 
 
 @contextmanager
@@ -59,11 +74,7 @@ def production_detection(settings: Settings) -> Iterator[Detection]:
         yield Detection(
             store=DetectionStore(engine),
             judge_model=DeepInfraJudgeModel(client, settings.judge_model),
-            feedback=(
-                LangSmithFeedbackSink(tracing, background=False)
-                if tracing
-                else DiscardingFeedbackSink()
-            ),
+            feedback=(LangSmithFeedbackSink(tracing) if tracing else DiscardingFeedbackSink()),
             review_queue=connect_review_queue(tracing, settings) if tracing else None,
             sample_rate=settings.judge_sample_rate,
         )
@@ -80,7 +91,7 @@ async def run_worker(app: procrastinate.App) -> None:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
-    logging.getLogger("procrastinate").setLevel(logging.WARNING)
+    logging.getLogger("procrastinate").setLevel(logging.CRITICAL)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     settings = Settings()
     app = make_job_app(settings)

@@ -19,10 +19,10 @@ class FeedbackCapturingClient:
         self.created.append(feedback)
 
 
-def _sink(*, background: bool = True) -> tuple[LangSmithFeedbackSink, FeedbackCapturingClient]:
+def _sink() -> tuple[LangSmithFeedbackSink, FeedbackCapturingClient]:
     client = FeedbackCapturingClient()
     tracing = Tracing(client=cast(Client, client), project_name="test", project_id=PROJECT_ID)
-    return LangSmithFeedbackSink(tracing, background=background), client
+    return LangSmithFeedbackSink(tracing), client
 
 
 def test_judge_score_carries_the_judge_model_and_prompt_version() -> None:
@@ -62,7 +62,6 @@ def test_feedback_never_extends_trace_retention_and_names_the_project() -> None:
         assert feedback["extend_trace_retention"] is False
         assert feedback["session_id"] == PROJECT_ID
         assert feedback["trace_id"] == RUN_ID
-        assert feedback["run_id"] is None
 
 
 def test_rewriting_a_score_for_the_same_run_reuses_the_feedback_row() -> None:
@@ -104,17 +103,6 @@ def test_contact_details_in_a_judge_reason_are_masked() -> None:
     )
 
     assert "0912" not in client.created[0]["comment"]
-
-
-def test_worker_sink_writes_in_the_foreground_so_a_failed_write_fails_the_job() -> None:
-    sink, client = _sink(background=False)
-
-    sink.write(RUN_ID, Signal(SignalKey.GROUNDEDNESS, 1, "有依據。", JudgedBy("judge-a", "abc123")))
-
-    assert client.created[0]["run_id"] == RUN_ID
-    assert client.created[0]["trace_id"] is None
-    assert client.created[0]["session_id"] == PROJECT_ID
-    assert client.created[0]["extend_trace_retention"] is False
 
 
 class QueueCapturingClient:

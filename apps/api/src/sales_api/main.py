@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import uuid
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from functools import partial
 from typing import Annotated
@@ -70,20 +70,18 @@ def create_app(
                 headers={"Retry-After": "60"},
             )
 
-    def record_signals(opened: Services, run_id: uuid.UUID, signals: Sequence[Signal]) -> None:
-        if review_flags(signals):
+    def record_later_signal(opened: Services, run_id: uuid.UUID, signal: Signal) -> None:
+        if review_flags([signal]):
             opened.jobs.request_review(run_id)
-        write_signals(opened.feedback, run_id, signals)
+        write_signals(opened.feedback, run_id, [signal])
 
     def record_turn(opened: Services, turn: TurnRequest, outcome: TurnOutcome) -> None:
         signals = turn_signals(outcome)
-        record_signals(opened, turn.run_id, signals)
-        opened.jobs.judge(
-            judge_task(turn.run_id, turn.message, outcome, flagged=bool(review_flags(signals)))
-        )
+        flags = write_signals(opened.feedback, turn.run_id, signals)
+        opened.jobs.judge(judge_task(turn.run_id, turn.message, outcome, flagged=bool(flags)))
         previous_run_id = opened.turn_log.rephrased_turn(turn.run_id)
         if previous_run_id is not None:
-            record_signals(opened, previous_run_id, [rephrased()])
+            record_later_signal(opened, previous_run_id, rephrased())
 
     async def chat_events(opened: Services, turn: TurnRequest) -> AsyncIterator[ChatEvent]:
         yield StartedEvent(run_id=turn.run_id, thread_id=turn.thread_id)
@@ -107,7 +105,7 @@ def create_app(
     def write_run_signal(opened: Services, run_id: uuid.UUID, signal: Signal) -> Response:
         if not opened.turn_log.exists(run_id):
             raise HTTPException(status.HTTP_404_NOT_FOUND, "unknown run_id")
-        record_signals(opened, run_id, [signal])
+        record_later_signal(opened, run_id, signal)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @app.get("/healthz")

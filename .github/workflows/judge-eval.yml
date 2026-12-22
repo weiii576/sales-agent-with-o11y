@@ -5,6 +5,8 @@ on:
     paths:
       - packages/core/src/sales_core/judging/**
       - packages/core/src/sales_core/settings.py
+      - packages/core/src/sales_core/deepinfra.py
+      - packages/core/src/sales_core/agent/outcome.py
       - evals/judge_*
       - uv.lock
       - .github/workflows/judge-eval.yml

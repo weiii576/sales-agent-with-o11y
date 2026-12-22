@@ -456,7 +456,7 @@ def test_turn_without_a_tool_call_is_handed_to_the_judges_with_no_context(
     assert task.flagged is False
 
 
-def test_abstaining_turn_is_handed_to_the_judges_as_flagged_and_review_is_requested(
+def test_abstaining_turn_is_handed_to_the_judges_as_flagged(
     harness: Harness,
 ) -> None:
     with harness.client(
@@ -464,10 +464,9 @@ def test_abstaining_turn_is_handed_to_the_judges_as_flagged_and_review_is_reques
         AIMessage("目前沒有這項資訊，需要轉接真人客服嗎？"),
         verdicts=[True],
     ) as client:
-        run_id = _run_id(_chat(client, "可以寄到日本嗎？"))
+        _chat(client, "可以寄到日本嗎？")
 
     assert [task.flagged for task in harness.jobs.judge_tasks] == [True]
-    assert harness.jobs.review_requests == [run_id]
 
 
 def test_thumbs_down_and_escalation_request_review_and_thumbs_up_does_not(
