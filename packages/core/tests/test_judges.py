@@ -101,6 +101,13 @@ def test_output_wrapped_in_a_code_fence_is_parsed() -> None:
     assert parse_judge_output(fenced) == (False, "回覆講的是退貨。")
 
 
+def test_reason_written_with_simplified_characters_is_stored_in_traditional() -> None:
+    assert parse_judge_output('{"reason": "段落和问题无关。", "verdict": "fail"}') == (
+        False,
+        "段落和問題無關。",
+    )
+
+
 def test_text_after_the_verdict_is_an_error() -> None:
     echoed = (
         '{"reason": "回覆講的是登機規定。", "verdict": "fail"}\n\n'

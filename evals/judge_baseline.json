@@ -1,9 +1,9 @@
 {
   "model": "Qwen/Qwen4-Max",
   "prompt_versions": {
-    "context_sufficiency": "761d4bfe7d5b",
-    "groundedness": "0f8a236cfa32",
-    "answer_relevance": "90131b43fa80"
+    "context_sufficiency": "5da9d32077e3",
+    "groundedness": "7a99cfc4047f",
+    "answer_relevance": "0329a62c20f5"
   },
   "judgments": 89,
   "runs": 3,

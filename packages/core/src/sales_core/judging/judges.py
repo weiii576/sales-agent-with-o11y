@@ -7,6 +7,7 @@ from typing import Literal, Protocol
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from sales_core.agent.outcome import ToolOutput
+from sales_core.agent.text import to_traditional
 from sales_core.feedback.signals import JudgedBy, Signal, SignalKey
 from sales_core.judging import prompts
 
@@ -126,7 +127,7 @@ def parse_judge_output(text: str) -> tuple[bool, str]:
         raise JudgeOutputError(f"the judge returned malformed output: {text[:200]!r}") from error
     if text[end:].strip().strip("`"):
         raise JudgeOutputError(f"the judge wrote text after its verdict: {text[:200]!r}")
-    return output.verdict == "pass", output.reason.strip()
+    return output.verdict == "pass", to_traditional(output.reason.strip())
 
 
 def judge_turn(model: JudgeModel, judge: Judge, turn: JudgedTurn) -> Verdict:
