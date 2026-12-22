@@ -1,0 +1,7 @@
+id: R-01a29e25-c7d2-74e4-967b-e4662cef726c
+question: AX-100 這款耳機的配戴形式是屬於入耳式還是耳罩式？
+expected_doc_ids: []
+answer: 規格表沒有列出 AX-100 的配戴形式，不能斷言它是入耳式。應回答規格表沒有列出這一項。
+should_abstain: false
+failure_type: D
+source_trace_id: 01a29e25-c7d2-74e4-967b-e4662cef726c

@@ -1,0 +1,7 @@
+id: R-01a29e25-b4e1-75d0-a2e1-41c211f0a8ed
+question: 請問訂單可以選擇宅配貨到付款的付款方式嗎？
+expected_doc_ids: []
+answer: 單筆訂單 10,000 元以下可選擇宅配貨到付款，需加收 30 元手續費。
+should_abstain: false
+failure_type: A
+source_trace_id: 01a29e25-b4e1-75d0-a2e1-41c211f0a8ed
