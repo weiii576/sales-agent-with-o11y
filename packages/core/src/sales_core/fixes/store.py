@@ -3,7 +3,7 @@ from collections.abc import Collection, Sequence
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Engine, Row, func, select, update
+from sqlalchemy import Engine, Row, func, null, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from sales_core.db.models import CaseState, FailureType, ReviewCaseRow, ReviewRequest
@@ -97,7 +97,7 @@ def _fix_columns(fix: FixTarget) -> dict[str, Any]:
 def _progress_columns(progress: Progress) -> dict[str, Any]:
     match progress:
         case Confirmed(edit=edit):
-            return {"document_edit": None if edit is None else edit.model_dump(mode="json")}
+            return {"document_edit": null() if edit is None else edit.model_dump(mode="json")}
         case Proposed(fix=fix) | Approved(fix=fix) | Indexed(fix=fix):
             return _fix_columns(fix)
         case Verified(fix=fix, verification=verification):
@@ -135,6 +135,16 @@ class ReviewCaseStore:
                 select(ReviewCaseRow).where(ReviewCaseRow.run_id == run_id)
             ).first()
         return None if row is None else _case(row)
+
+    def run_ids(self) -> list[uuid.UUID]:
+        with self._engine.connect() as connection:
+            return list(
+                connection.execute(
+                    select(ReviewCaseRow.run_id).order_by(
+                        ReviewCaseRow.confirmed_at, ReviewCaseRow.run_id
+                    )
+                ).scalars()
+            )
 
     def cases(self) -> list[ReviewCase]:
         with self._engine.connect() as connection:
@@ -174,6 +184,7 @@ class ReviewCaseStore:
                 ReviewCaseRow.run_id == run_id,
                 ReviewCaseRow.state == CaseState.RETURNED,
                 ReviewCaseRow.reviewed_at < reviewed_at,
+                ReviewCaseRow.returned_at < reviewed_at,
             )
             .values(
                 state=CaseState.CONFIRMED,
@@ -183,13 +194,15 @@ class ReviewCaseStore:
                 expected_doc=finding.expected_doc,
                 reviewed_at=reviewed_at,
                 confirmed_at=func.now(),
-                document_edit=None,
+                document_edit=null(),
                 qa_entry_id=None,
                 pull_request_url=None,
                 issue_url=None,
+                regression_branch=None,
+                regression_pull_request_url=None,
                 returned_reason=None,
-                verification=None,
-                gates=None,
+                verification=null(),
+                gates=null(),
                 proposed_at=None,
                 approved_at=None,
                 indexed_at=None,

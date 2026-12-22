@@ -668,7 +668,8 @@ def test_forge_outage_leaves_cases_in_place_and_the_next_run_continues(bench: Be
 
     assert bench.state(edit) is CaseState.CONFIRMED
     assert bench.state(gap) is CaseState.PROPOSED
-    assert any("the forge is unreachable" in error for error in report.errors)
+    assert any("ConnectionError" in error for error in report.errors)
+    assert not any("unreachable" in error for error in report.errors)
 
     bench.forge.unreachable = False
     bench.loop().run()
@@ -815,3 +816,88 @@ def test_two_loops_at_once_do_not_both_run(bench: Bench) -> None:
 
     assert report.skipped == "another run of the loop holds the lock"
     assert bench.store.cases() == []
+
+
+def test_fix_whose_wording_the_reviewer_changed_before_the_merge_is_still_indexed(
+    bench: Bench,
+) -> None:
+    run_id = bench.review(FailureType.CONTENT_ERROR, WARRANTY_TRUTH)
+    bench.script_verification_answer("耳機類產品保固 18 個月 [K1]。")
+    bench.loop().run()
+    opened = bench.forge.pull_requests[_fix_branch(run_id)]
+    opened.files[WARRANTY_DOC] = WARRANTY_TEXT.replace("保固 12 個月", "享有 18 個月保固")
+    bench.forge.merge(_fix_branch(run_id))
+
+    waiting = bench.loop().run()
+    assert bench.state(run_id) is CaseState.APPROVED
+    assert any("run make reindex" in line for line in waiting.waiting)
+
+    bench.reindex()
+    bench.loop().run()
+
+    assert bench.state(run_id) is CaseState.VERIFIED
+
+
+def test_waiting_cases_say_what_they_wait_for(bench: Bench) -> None:
+    edit = bench.review(FailureType.CONTENT_ERROR, WARRANTY_TRUTH)
+    bench.review(FailureType.KNOWLEDGE_GAP, COD_TRUTH, message=CUSTOMER_COD, cited=())
+    bench.loop().run()
+
+    report = bench.loop().run()
+
+    (entry,) = bench.answers()
+    assert report.waiting == [
+        f"{edit}  proposed, waits for a person to merge "
+        f"https://forge.test/pull/{_fix_branch(edit)}",
+        f"{report.waiting[1].split()[0]}  proposed, "
+        f"waits for make qa-approve ID={entry.id} BY=<approver>",
+    ]
+
+
+def test_closed_pull_request_is_not_proposed_again_from_a_review_older_than_the_close(
+    bench: Bench,
+) -> None:
+    run_id = bench.review(FailureType.CONTENT_ERROR, WARRANTY_TRUTH)
+    bench.loop().run()
+    bench.add_review(run_id, FailureType.CONTENT_ERROR, WARRANTY_TRUTH)
+    bench.forge.close(_fix_branch(run_id))
+
+    bench.loop().run()
+    bench.loop().run()
+
+    assert bench.state(run_id) is CaseState.RETURNED
+    assert list(bench.forge.pull_requests) == [_fix_branch(run_id)]
+
+
+def test_case_reviewed_again_as_another_type_publishes_its_regression_example_again(
+    bench: Bench,
+) -> None:
+    run_id = bench.review(FailureType.CONTENT_ERROR, WARRANTY_TRUTH)
+    bench.loop().run()
+    bench.forge.close(_fix_branch(run_id))
+    bench.loop().run()
+
+    bench.add_review(
+        run_id, FailureType.GENERATION_ERROR, WARRANTY_TRUTH, None, datetime.now(UTC) + timedelta(1)
+    )
+    report = bench.loop().run()
+
+    assert report.errors == []
+    assert bench.state(run_id) is CaseState.TICKETED
+    (branch,) = [b for b in bench.forge.pull_requests if b.startswith("regression-examples/")]
+    assert list(bench.forge.pull_requests[branch].files) == [f"evals/regression/R-{run_id}.yaml"]
+
+
+def test_failed_verification_of_an_answer_says_the_answer_is_still_served(bench: Bench) -> None:
+    run_id = bench.review(FailureType.KNOWLEDGE_GAP, COD_TRUTH, message=CUSTOMER_COD, cited=())
+    bench.judge = ScriptedJsonModel({correctness.SYSTEM_PROMPT: fail("金額上限不同。")})
+    bench.script_verification_answer("可以貨到付款 [K1]。")
+    bench.loop().run()
+    (entry,) = bench.answers()
+    approve_answer(bench.answer_index, entry.id, "weiii576")
+
+    bench.loop().run()
+
+    case = bench.store.get(run_id)
+    assert case is not None and isinstance(case.progress, Returned)
+    assert f"make qa-retire ID={entry.id}" in case.progress.reason

@@ -298,6 +298,14 @@ def test_rewritten_question_that_repeats_the_customer_is_rejected() -> None:
         drafter.standalone_question("退貨期限幾天？", [], None)
 
 
+def test_rewritten_question_that_wraps_a_customer_sentence_is_rejected() -> None:
+    reply = '{"question": "請問我上個月買的耳機壞了保固多久呢"}'
+    drafter = Drafter(ScriptedJsonModel({QUESTION_PROMPT: reply}))
+
+    with pytest.raises(DraftRejectedError, match="repeats the customer verbatim"):
+        drafter.standalone_question("那保固多久？", ["我上個月買的耳機壞了"], None)
+
+
 def test_rewritten_question_has_contact_details_masked() -> None:
     drafter = Drafter(
         ScriptedJsonModel({QUESTION_PROMPT: '{"question": "訂單可否改寄 0912-345-678 的收件人？"}'})

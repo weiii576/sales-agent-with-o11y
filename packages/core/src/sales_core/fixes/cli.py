@@ -134,6 +134,7 @@ def describe_report(report: LoopReport) -> str:
     )
     if not report.moves:
         lines.append("  no case moved")
+    lines.extend(f"  {line}" for line in report.waiting)
     lines.extend(f"  regression examples: {url}" for url in report.regression_pull_requests)
     lines.extend(
         f"  gate {gate.name}: {'pass' if gate.passed else 'FAIL'}  {gate.summary}"

@@ -20,6 +20,7 @@ from sales_core.fixes.case import (
     DocumentEdit,
     DocumentFix,
     FixTarget,
+    IllegalTransitionError,
     Indexed,
     Progress,
     Proposed,
@@ -30,12 +31,13 @@ from sales_core.fixes.case import (
 )
 from sales_core.fixes.drafting import (
     Drafter,
+    DraftRejectedError,
     EditRejectedError,
     NoEdit,
     Passage,
     apply_edit,
 )
-from sales_core.fixes.forge import Forge, PullRequestState
+from sales_core.fixes.forge import Forge, ForgeError, PullRequestState
 from sales_core.fixes.proposals import (
     case_marker,
     edit_proposal,
@@ -51,12 +53,20 @@ from sales_core.fixes.reviews import (
     ReviewSource,
     StatusSink,
 )
-from sales_core.fixes.store import ReviewCaseStore
+from sales_core.fixes.store import ReviewCaseStore, StaleCaseError
 from sales_core.fixes.verification import Verifier
-from sales_core.index.chunks import plan_chunks, qa_drafts
+from sales_core.index.chunks import chunk_markdown, plan_chunks, qa_drafts
 from sales_core.retrieval.search import RetrievedChunk, Retriever
 
 logger = logging.getLogger(__name__)
+
+_SAFE_TO_PRINT = (
+    ForgeError,
+    DraftRejectedError,
+    EditRejectedError,
+    IllegalTransitionError,
+    StaleCaseError,
+)
 
 LOOP_LOCK_KEY = 7_301_002
 DRAFT_AUTHOR = "bridge"
@@ -100,6 +110,7 @@ class LoopReport:
     moves: list[Move] = field(default_factory=list)
     regression_pull_requests: list[str] = field(default_factory=list)
     gates: list[GateResult] = field(default_factory=list)
+    waiting: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     skipped: str | None = None
 
@@ -147,11 +158,11 @@ class FixLoop:
                 report, "read reviews from LangSmith", partial(self._read_reviews, report)
             )
             checked: list[uuid.UUID] = []
-            for case in self._store.cases():
+            for run_id in self._store.run_ids():
                 self._attempt(
                     report,
-                    f"advance case {case.run_id}",
-                    partial(self._advance, case, report, checked),
+                    f"advance case {run_id}",
+                    partial(self._advance, run_id, report, checked),
                 )
             self._attempt(
                 report,
@@ -167,6 +178,7 @@ class FixLoop:
     @contextmanager
     def _exclusive(self) -> Iterator[bool]:
         with self._engine.connect() as connection:
+            connection = connection.execution_options(isolation_level="AUTOCOMMIT")
             acquired = connection.execute(
                 text("select pg_try_advisory_lock(:key)"), {"key": LOOP_LOCK_KEY}
             ).scalar_one()
@@ -184,7 +196,8 @@ class FixLoop:
             step()
         except Exception as error:
             logger.warning("could not %s: %s", action, type(error).__name__)
-            report.errors.append(f"could not {action}: {type(error).__name__}: {error}")
+            detail = f": {error}" if isinstance(error, _SAFE_TO_PRINT) else ""
+            report.errors.append(f"could not {action}: {type(error).__name__}{detail}")
 
     def _read_reviews(self, report: LoopReport) -> None:
         batch = self._reviews.reviews()
@@ -216,10 +229,13 @@ class FixLoop:
         ):
             report.reopened.append(review.run_id)
 
-    def _advance(self, case: ReviewCase, report: LoopReport, checked: list[uuid.UUID]) -> None:
+    def _advance(self, run_id: uuid.UUID, report: LoopReport, checked: list[uuid.UUID]) -> None:
+        case = self._store.get(run_id)
+        assert case is not None, "a listed case exists"
         while not case.is_waiting_or_done:
             moved = self._step(case)
             if moved is None:
+                report.waiting.append(f"{case.run_id}  {case.state.value}, {_waits_for(case)}")
                 return
             progress, detail, at = moved
             after = case.moved_to(progress)
@@ -403,10 +419,16 @@ class FixLoop:
             if not planned <= {chunk.chunk_id for chunk in chunks}:
                 return None
         else:
-            contents = [chunk.content for chunk in chunks]
-            corrected = any(fix.edit.new_text in content for content in contents)
-            stale = any(fix.edit.old_text in content for content in contents)
-            if not corrected or stale:
+            merged = self._forge.read_file(fix.edit.doc_id)
+            if merged is None:
+                return _returned(f"{fix.edit.doc_id} is no longer on the base branch")
+            planned = {
+                chunk.chunk_id
+                for chunk in plan_chunks(
+                    chunk_markdown(fix.edit.doc_id, merged), self._embedding_model
+                )
+            }
+            if not planned <= {chunk.chunk_id for chunk in chunks}:
                 return None
         return Indexed(fix), f"the index holds {fix.indexed_doc_id}", None
 
@@ -417,7 +439,13 @@ class FixLoop:
         verification = self._verifier.verify(case.question, case.correction, fix.indexed_doc_id)
         if verification.passed:
             return Verified(fix, verification), verification.correctness_reason, None
-        return Returned(verification.failure, verification), verification.failure, None
+        reason = verification.failure
+        if isinstance(fix, AnswerFix):
+            reason += (
+                f". Answer {fix.qa_entry_id} is still approved and served. "
+                f"Retire it with make qa-retire ID={fix.qa_entry_id} if it is wrong"
+            )
+        return Returned(reason, verification), reason, None
 
     def _answer(self, fix: AnswerFix) -> QaEntry | None:
         with self._engine.connect() as connection:
@@ -448,6 +476,18 @@ class FixLoop:
             for gate in report.gates
         ]
         self._store.save_gates(checked, gates)
+
+
+def _waits_for(case: ReviewCase) -> str:
+    match case.progress:
+        case Proposed(fix=AnswerFix(qa_entry_id=entry_id)):
+            return f"waits for make qa-approve ID={entry_id} BY=<approver>"
+        case Proposed(fix=DocumentFix(pull_request_url=url)):
+            return f"waits for a person to merge {url}"
+        case Approved(fix=fix):
+            return f"waits for the index to hold {fix.indexed_doc_id}, run make reindex"
+        case _:
+            return "waits"
 
 
 def _returned(reason: str) -> tuple[Progress, str, None]:
