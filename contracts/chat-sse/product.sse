@@ -1,0 +1,87 @@
+event: started
+data: {"run_id":"0194f3a0-0000-7000-8000-000000000001","thread_id":"0194f3a0-0000-7000-8000-0000000000aa"}
+
+event: tool
+data: {"name":"lookup_product"}
+
+event: token
+data: {"text":"`"}
+
+event: token
+data: {"text":"A"}
+
+event: token
+data: {"text":"X"}
+
+event: token
+data: {"text":"-"}
+
+event: token
+data: {"text":"2"}
+
+event: token
+data: {"text":"0"}
+
+event: token
+data: {"text":"0"}
+
+event: token
+data: {"text":"`"}
+
+event: token
+data: {"text":" "}
+
+event: token
+data: {"text":"售"}
+
+event: token
+data: {"text":"價"}
+
+event: token
+data: {"text":" "}
+
+event: token
+data: {"text":"3"}
+
+event: token
+data: {"text":","}
+
+event: token
+data: {"text":"2"}
+
+event: token
+data: {"text":"9"}
+
+event: token
+data: {"text":"0"}
+
+event: token
+data: {"text":" "}
+
+event: token
+data: {"text":"元"}
+
+event: token
+data: {"text":"，"}
+
+event: token
+data: {"text":"目"}
+
+event: token
+data: {"text":"前"}
+
+event: token
+data: {"text":"有"}
+
+event: token
+data: {"text":"庫"}
+
+event: token
+data: {"text":"存"}
+
+event: token
+data: {"text":"。"}
+
+event: final
+data: {"answer":"`AX-200` 售價 3,290 元，目前有庫存。","citations":[],"abstained":false}
+

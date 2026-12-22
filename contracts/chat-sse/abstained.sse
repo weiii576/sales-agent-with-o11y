@@ -1,0 +1,66 @@
+event: started
+data: {"run_id":"0194f3a0-0000-7000-8000-000000000001","thread_id":"0194f3a0-0000-7000-8000-0000000000aa"}
+
+event: tool
+data: {"name":"search_knowledge"}
+
+event: token
+data: {"text":"目"}
+
+event: token
+data: {"text":"前"}
+
+event: token
+data: {"text":"沒"}
+
+event: token
+data: {"text":"有"}
+
+event: token
+data: {"text":"這"}
+
+event: token
+data: {"text":"項"}
+
+event: token
+data: {"text":"資"}
+
+event: token
+data: {"text":"訊"}
+
+event: token
+data: {"text":"，"}
+
+event: token
+data: {"text":"需"}
+
+event: token
+data: {"text":"要"}
+
+event: token
+data: {"text":"轉"}
+
+event: token
+data: {"text":"接"}
+
+event: token
+data: {"text":"真"}
+
+event: token
+data: {"text":"人"}
+
+event: token
+data: {"text":"客"}
+
+event: token
+data: {"text":"服"}
+
+event: token
+data: {"text":"嗎"}
+
+event: token
+data: {"text":"？"}
+
+event: final
+data: {"answer":"目前沒有這項資訊，需要轉接真人客服嗎？","citations":[],"abstained":true}
+

@@ -1,8 +1,10 @@
 import json
+import os
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -314,3 +316,81 @@ def test_chat_is_rate_limited_per_client(harness: Harness) -> None:
     assert rejected.status_code == 429
     assert rejected.headers["retry-after"] == "60"
     assert health.status_code == 200
+
+
+SSE_FIXTURES = Path(__file__).resolve().parents[3] / "contracts" / "chat-sse"
+FIXTURE_THREAD_ID = "0194f3a0-0000-7000-8000-0000000000aa"
+FIXTURE_RUN_ID = uuid.UUID("0194f3a0-0000-7000-8000-000000000001")
+
+
+@dataclass(frozen=True)
+class RecordedTurn:
+    message: str
+    replies: tuple[AIMessage, ...]
+    abstained: bool = False
+
+
+RECORDED_TURNS = {
+    "knowledge": RecordedTurn(
+        "耳機保固多久？",
+        (
+            tool_call_reply("search_knowledge", query="耳機的保固期限多久"),
+            AIMessage("耳機保固 **12 個月** [K1]。\n\n- 自發票日起算\n- 人為損壞不在範圍內"),
+        ),
+    ),
+    "product": RecordedTurn(
+        "AX-200 多少錢？",
+        (
+            tool_call_reply("lookup_product", model_number="AX-200"),
+            AIMessage("`AX-200` 售價 3,290 元，目前有庫存。"),
+        ),
+    ),
+    "abstained": RecordedTurn(
+        "可以寄到日本嗎？",
+        (
+            tool_call_reply("search_knowledge", query="可以寄到日本嗎"),
+            AIMessage("目前沒有這項資訊，需要轉接真人客服嗎？"),
+        ),
+        abstained=True,
+    ),
+    "preamble": RecordedTurn(
+        "耳機保固多久？",
+        (
+            AIMessage(
+                content="我幫您查一下。",
+                tool_calls=[
+                    {
+                        "name": "search_knowledge",
+                        "args": {"query": "耳機的保固期限多久"},
+                        "id": "call_preamble",
+                    }
+                ],
+            ),
+            AIMessage("耳機保固 12 個月 [K1]。"),
+        ),
+    ),
+    "error": RecordedTurn("嗨", ()),
+}
+
+
+@pytest.mark.parametrize("name", sorted(RECORDED_TURNS))
+def test_sse_stream_matches_the_fixture_the_web_client_parses(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    turn = RECORDED_TURNS[name]
+    monkeypatch.setattr("sales_api.main.uuid7", lambda: FIXTURE_RUN_ID)
+    with harness.client(*turn.replies, verdicts=[turn.abstained]) as client:
+        response = client.post(
+            "/api/chat", json={"message": turn.message, "thread_id": FIXTURE_THREAD_ID}
+        )
+    assert response.status_code == 200
+
+    fixture = SSE_FIXTURES / f"{name}.sse"
+    if os.environ.get("UPDATE_SSE_FIXTURES"):
+        fixture.parent.mkdir(parents=True, exist_ok=True)
+        fixture.write_bytes(response.content)
+    assert fixture.exists(), f"{fixture} is missing, run make sse-fixtures"
+    assert response.content == fixture.read_bytes(), (
+        f"{fixture.name} no longer matches what /api/chat streams. "
+        "Run make sse-fixtures, then update apps/web/lib/chat/events.ts to parse the new format."
+    )

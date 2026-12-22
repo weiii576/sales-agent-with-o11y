@@ -1,0 +1,78 @@
+event: started
+data: {"run_id":"0194f3a0-0000-7000-8000-000000000001","thread_id":"0194f3a0-0000-7000-8000-0000000000aa"}
+
+event: token
+data: {"text":"我"}
+
+event: token
+data: {"text":"幫"}
+
+event: token
+data: {"text":"您"}
+
+event: token
+data: {"text":"查"}
+
+event: token
+data: {"text":"一"}
+
+event: token
+data: {"text":"下"}
+
+event: token
+data: {"text":"。"}
+
+event: tool
+data: {"name":"search_knowledge"}
+
+event: token
+data: {"text":"耳"}
+
+event: token
+data: {"text":"機"}
+
+event: token
+data: {"text":"保"}
+
+event: token
+data: {"text":"固"}
+
+event: token
+data: {"text":" "}
+
+event: token
+data: {"text":"1"}
+
+event: token
+data: {"text":"2"}
+
+event: token
+data: {"text":" "}
+
+event: token
+data: {"text":"個"}
+
+event: token
+data: {"text":"月"}
+
+event: token
+data: {"text":" "}
+
+event: token
+data: {"text":"["}
+
+event: token
+data: {"text":"K"}
+
+event: token
+data: {"text":"1"}
+
+event: token
+data: {"text":"]"}
+
+event: token
+data: {"text":"。"}
+
+event: final
+data: {"answer":"耳機保固 12 個月 [K1]。","citations":[{"marker":"K1","doc_id":"kb/policies/warranty-earphones.md","title":"耳機類產品保固｜保固期限"}],"abstained":false}
+

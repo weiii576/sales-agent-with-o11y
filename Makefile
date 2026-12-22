@@ -1,4 +1,4 @@
-.PHONY: sync up down db-shell migrate seed reindex eval-retrieval eval-retrieval-all eval-agent eval-agent-baseline product-pages api lint fmt typecheck test check hooks secrets-scan
+.PHONY: sync up down db-shell migrate seed reindex eval-retrieval eval-retrieval-all eval-agent eval-agent-baseline product-pages api web web-install web-lint web-typecheck web-test web-build web-check lint fmt typecheck test check sse-fixtures hooks secrets-scan
 
 sync:
 	uv sync --locked
@@ -39,6 +39,26 @@ product-pages:
 api:
 	APP_VERSION=$$(git rev-parse --short HEAD) uv run uvicorn sales_api.main:app --reload
 
+web-install:
+	cd apps/web && pnpm install --frozen-lockfile
+
+web: web-install
+	cd apps/web && pnpm dev
+
+web-lint:
+	cd apps/web && pnpm lint
+
+web-typecheck:
+	cd apps/web && pnpm typecheck
+
+web-test:
+	cd apps/web && pnpm test
+
+web-build:
+	cd apps/web && pnpm build
+
+web-check: web-install web-lint web-typecheck web-test web-build
+
 lint:
 	uv run ruff check .
 	uv run ruff format --check .
@@ -54,6 +74,9 @@ test:
 	uv run pytest
 
 check: lint typecheck test
+
+sse-fixtures:
+	UPDATE_SSE_FIXTURES=1 uv run pytest apps/api/tests/test_chat_api.py -k sse_stream_matches
 
 hooks:
 	uv run pre-commit install
