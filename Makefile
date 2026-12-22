@@ -39,6 +39,26 @@ product-pages:
 api:
 	APP_VERSION=$$(git rev-parse --short HEAD) uv run uvicorn sales_api.main:app --reload
 
+web-install:
+	cd apps/web && pnpm install --frozen-lockfile
+
+web: web-install
+	cd apps/web && pnpm dev
+
+web-lint:
+	cd apps/web && pnpm lint
+
+web-typecheck:
+	cd apps/web && pnpm typecheck
+
+web-test:
+	cd apps/web && pnpm test
+
+web-build:
+	cd apps/web && pnpm build
+
+web-check: web-install web-lint web-typecheck web-test web-build
+
 lint:
 	uv run ruff check .
 	uv run ruff format --check .
