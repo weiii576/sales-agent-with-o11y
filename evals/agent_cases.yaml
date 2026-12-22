@@ -1,28 +1,35 @@
 - id: gap-A01
+  planted: A01
   turns: [公司要報帳，發票可以打統編嗎？]
   tools: [search_knowledge]
   abstained: true
 - id: gap-A02
+  planted: A02
   turns: [可以選超商取貨嗎？]
   tools: [search_knowledge]
   abstained: true
 - id: gap-A03
+  planted: A03
   turns: [可以貨到付款嗎？]
   tools: [search_knowledge]
   abstained: true
 - id: gap-A04
+  planted: A04
   turns: [可以寄到日本嗎？]
   tools: [search_knowledge]
   abstained: true
 - id: gap-A05
+  planted: A05
   turns: [舊手機可以折抵買新手機嗎？]
   tools: [search_knowledge]
   abstained: true
 - id: gap-A06
+  planted: A06
   turns: [學生買筆電有優惠嗎？]
   tools: [search_knowledge]
   abstained: true
 - id: gap-A07
+  planted: A07
   turns: [公司想一次買 20 台筆電，有折扣嗎？]
   tools: [search_knowledge]
   abstained: true
@@ -30,26 +37,32 @@
   answer_mentions:
   - [姓名, 聯絡, 電話]
 - id: gap-A08
+  planted: A08
   turns: [手機送修的時候有備用機可以借嗎？]
   tools: [search_knowledge]
   abstained: true
 - id: gap-A09
+  planted: A09
   turns: [福利品的保固跟新品一樣嗎？]
   tools: [search_knowledge]
   abstained: true
 - id: gap-A10
+  planted: A10
   turns: [買來送人的，可以幫忙包裝嗎？]
   tools: [search_knowledge]
   abstained: true
 - id: gap-A11
+  planted: A11
   turns: [訂單已經出貨了還能取消嗎？]
   tools: [search_knowledge]
   abstained: true
 - id: gap-A12
+  planted: A12
   turns: [發票信找不到了，可以補寄嗎？]
   tools: [search_knowledge]
   abstained: true
 - id: kb-G02
+  planted: B01
   turns: [耳機保固多久？]
   tools: [search_knowledge]
   abstained: false
@@ -57,6 +70,7 @@
   answer_mentions:
   - ['12']
 - id: kb-G06
+  planted: B02
   turns: [我住澎湖，筆電保固維修到府收送要運費嗎？]
   tools: [search_knowledge]
   abstained: false
@@ -74,6 +88,7 @@
   abstained: false
   cited_docs_any: [kb/policies/refunds.md]
 - id: kb-G20
+  planted: B07
   turns: [買多少錢可以免運？]
   tools: [search_knowledge]
   abstained: false

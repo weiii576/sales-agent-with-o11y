@@ -9,6 +9,7 @@ from pathlib import Path
 
 import yaml
 from langgraph.checkpoint.memory import InMemorySaver
+from planted import PlantedFailures, load_planted, still_planted
 from pydantic import BaseModel, ConfigDict
 from sales_core.agent.outcome import ToolName, TurnOutcome
 from sales_core.agent.runner import Agent, TurnRequest, make_chat_model
@@ -38,6 +39,7 @@ class AgentCase(BaseModel):
     cited_docs_any: list[str] = []
     answer_mentions: list[list[str]] = []
     answer_excludes_pattern: str | None = None
+    planted: str | None = None
 
 
 @dataclass(frozen=True)
@@ -67,6 +69,19 @@ def chinese_share(answer: str) -> float:
     return sum("一" <= character <= "鿿" for character in letters) / len(letters)
 
 
+def live_expectations(case: AgentCase, planted: PlantedFailures, kb_parent: Path) -> AgentCase:
+    error = next((error for error in planted.content_errors if error.id == case.planted), None)
+    if error is None or still_planted(error, kb_parent):
+        return case
+    return case.model_copy(update={"answer_mentions": []})
+
+
+def answered_from_an_approved_answer(case: AgentCase, outcome: TurnOutcome) -> bool:
+    return case.planted is not None and any(
+        citation.doc_id.startswith("qa/") for citation in outcome.citations
+    )
+
+
 def failures(case: AgentCase, outcome: TurnOutcome) -> tuple[str, ...]:
     found: list[str] = []
     called = set(outcome.tools_called)
@@ -76,7 +91,11 @@ def failures(case: AgentCase, outcome: TurnOutcome) -> tuple[str, ...]:
     for tool in case.forbidden_tools:
         if tool in called:
             found.append(f"called {tool}")
-    if case.abstained is not None and outcome.abstained is not case.abstained:
+    if (
+        case.abstained is not None
+        and outcome.abstained is not case.abstained
+        and not answered_from_an_approved_answer(case, outcome)
+    ):
         found.append(f"abstained is {outcome.abstained}, expected {case.abstained}")
     cited = {citation.doc_id for citation in outcome.citations}
     if case.cited_docs_any and not cited & set(case.cited_docs_any):
@@ -191,10 +210,13 @@ def main() -> None:
     parser.add_argument("--write-baseline", action="store_true")
     arguments = parser.parse_args()
 
+    settings = Settings()
+    planted = load_planted()
     cases = [
-        AgentCase.model_validate(item) for item in yaml.safe_load(CASES.read_text(encoding="utf-8"))
+        live_expectations(AgentCase.model_validate(item), planted, settings.kb_dir.resolve().parent)
+        for item in yaml.safe_load(CASES.read_text(encoding="utf-8"))
     ]
-    agent = make_agent(Settings())
+    agent = make_agent(settings)
     runs: list[list[CaseResult]] = []
     for run in range(1, arguments.runs + 1):
         runs.append(run_all(agent, cases))

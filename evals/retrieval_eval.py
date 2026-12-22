@@ -2,7 +2,7 @@ import argparse
 import json
 import statistics
 import time
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -18,6 +18,7 @@ from sales_core.settings import Settings
 from sqlalchemy import Engine, text
 
 GOLDEN = Path(__file__).parent / "golden.yaml"
+REGRESSION = Path(__file__).parent / "regression"
 BASELINE = Path(__file__).parent / "retrieval_baseline.json"
 
 VARIANTS: dict[str, RetrievalConfig] = {
@@ -103,6 +104,26 @@ def evaluate(
     )
 
 
+def load_examples(golden: Path = GOLDEN, regression: Path = REGRESSION) -> list[GoldenExample]:
+    examples = [
+        GoldenExample.model_validate(item)
+        for item in yaml.safe_load(golden.read_text(encoding="utf-8"))
+    ]
+    from_review = [
+        GoldenExample.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+        for path in sorted(regression.glob("*.yaml"))
+    ]
+    return examples + [example for example in from_review if example.expected_doc_ids]
+
+
+def split_by_pin(
+    examples: list[GoldenExample], pinned_ids: Collection[str]
+) -> tuple[list[GoldenExample], list[GoldenExample]]:
+    gated = [example for example in examples if example.id in pinned_ids]
+    waiting = [example for example in examples if example.id not in pinned_ids]
+    return gated, waiting
+
+
 def regressions(baseline: dict[str, Any], production: Score) -> list[str]:
     found = [
         f"{label} fell from {baseline[field]} to {getattr(production, field)}"
@@ -134,15 +155,15 @@ def main() -> None:
     client = make_client(key)
     embedder = CachingEmbedder(DeepInfraEmbedder(key, settings.embedding_model, client=client))
     reranker = DeepInfraReranker(key, settings.rerank_model, client=client)
-    examples = [
-        GoldenExample.model_validate(item)
-        for item in yaml.safe_load(GOLDEN.read_text(encoding="utf-8"))
-    ]
+    examples = load_examples()
+    baseline = json.loads(BASELINE.read_text(encoding="utf-8"))
+    gates_on_pinned_only = arguments.check_baseline and not arguments.write_baseline
+    gated, waiting = split_by_pin(
+        examples, baseline["pinned"] if gates_on_pinned_only else [e.id for e in examples]
+    )
 
     names = list(VARIANTS) if arguments.all_variants else [PRODUCTION]
-    scores = [
-        evaluate(name, VARIANTS[name], engine, embedder, reranker, examples) for name in names
-    ]
+    scores = [evaluate(name, VARIANTS[name], engine, embedder, reranker, gated) for name in names]
     print(
         f"index: {chunk_count} chunks, embedding {settings.embedding_model}, "
         f"reranker {settings.rerank_model}"
@@ -156,15 +177,25 @@ def main() -> None:
             f"missed {' '.join(score.missed) or 'none'}"
         )
 
+    if waiting:
+        unpinned = evaluate(PRODUCTION, VARIANTS[PRODUCTION], engine, embedder, reranker, waiting)
+        print(
+            f"not pinned by the baseline, so not gated: {len(waiting)} examples, "
+            f"top5 {unpinned.hits_in_results}/{unpinned.questions}, "
+            f"missed {' '.join(unpinned.missed) or 'none'}. "
+            "make eval-retrieval-baseline pins them."
+        )
+
     production = next(score for score in scores if score.variant == PRODUCTION)
     if arguments.write_baseline:
         stable = {
             key: value for key, value in asdict(production).items() if key != "median_seconds"
         }
+        stable["pinned"] = [example.id for example in gated]
         BASELINE.write_text(json.dumps(stable, indent=2) + "\n", encoding="utf-8")
         print(f"wrote {BASELINE}")
     if arguments.check_baseline:
-        regressed = regressions(json.loads(BASELINE.read_text(encoding="utf-8")), production)
+        regressed = regressions(baseline, production)
         if regressed:
             raise SystemExit(f"retrieval regressed: {'; '.join(regressed)}")
         print(
