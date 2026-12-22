@@ -96,7 +96,7 @@ def describe(entry: QaEntry) -> str:
             "  possible duplicates:" if entry.possible_duplicates else "  possible duplicates: none"
         )
         lines.extend(
-            f"    {found['score']:.2f}  {found['doc_id']}  {found['excerpt']}"
+            f"    {found['score']:.2f}  {found['doc_id']}  {' '.join(found['excerpt'].split())}"
             for found in entry.possible_duplicates
         )
     return "\n".join(lines)

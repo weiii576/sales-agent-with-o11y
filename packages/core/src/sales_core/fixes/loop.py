@@ -28,7 +28,13 @@ from sales_core.fixes.case import (
     Ticketed,
     Verified,
 )
-from sales_core.fixes.drafting import Drafter, NoEdit, Passage, apply_edit
+from sales_core.fixes.drafting import (
+    Drafter,
+    EditRejectedError,
+    NoEdit,
+    Passage,
+    apply_edit,
+)
 from sales_core.fixes.forge import Forge, PullRequestState
 from sales_core.fixes.proposals import (
     case_marker,
@@ -326,15 +332,18 @@ class FixLoop:
             current = self._forge.read_file(edit.doc_id)
             if current is None:
                 return _returned(f"{edit.doc_id} is no longer on the base branch")
+            try:
+                corrected = apply_edit(current, edit)
+            except EditRejectedError as error:
+                return _returned(
+                    f"{edit.doc_id} changed on the base branch after the edit was drafted: {error}"
+                )
             proposal = edit_proposal(case, edit, example)
             pull_request = self._forge.open_pull_request(
                 branch,
                 proposal.title,
                 proposal.body,
-                {
-                    edit.doc_id: apply_edit(current, edit),
-                    example_path(example): render_example(example),
-                },
+                {edit.doc_id: corrected, example_path(example): render_example(example)},
             )
         return Proposed(DocumentFix(edit, pull_request.url)), pull_request.url, None
 

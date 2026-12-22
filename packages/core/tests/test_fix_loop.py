@@ -609,6 +609,34 @@ def test_crash_after_the_pull_request_opened_recovers_to_one_pull_request(bench:
     assert bench.reviews.statuses(run_id) == [FixStatus.PROPOSED]
 
 
+def test_document_that_changed_after_the_edit_was_drafted_returns_the_case(bench: Bench) -> None:
+    run_id = bench.review(FailureType.CONTENT_ERROR, WARRANTY_TRUTH)
+    bench.forge.unreachable = True
+    bench.loop().run()
+    bench.forge.unreachable = False
+    drafted = bench.drafting.calls(EDIT_PROMPT)
+    with bench.engine.begin() as connection:
+        connection.execute(
+            update(ReviewCaseRow)
+            .where(ReviewCaseRow.run_id == run_id)
+            .values(
+                document_edit={
+                    "doc_id": WARRANTY_DOC,
+                    "old_text": "耳機類產品保固 9 個月",
+                    "new_text": "耳機類產品保固 18 個月",
+                }
+            )
+        )
+
+    bench.loop().run()
+
+    case = bench.store.get(run_id)
+    assert case is not None and isinstance(case.progress, Returned)
+    assert "changed on the base branch" in case.progress.reason
+    assert bench.drafting.calls(EDIT_PROMPT) == drafted
+    assert bench.forge.pull_requests == {}
+
+
 def test_crash_after_the_issue_opened_recovers_to_one_issue(bench: Bench) -> None:
     run_id = bench.review(FailureType.GENERATION_ERROR, WARRANTY_TRUTH)
     bench.reviews.report_failures = 1
