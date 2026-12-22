@@ -15,8 +15,8 @@ make api
 make web
 ```
 
-`make api` 在 8000 埠啟動 FastAPI，`make web` 在 3000 埠啟動聊天頁。瀏覽器只連聊天頁自己的網域，`/api/*` 由 Next.js 轉給 `API_ORIGIN`（預設 `http://localhost:8000`）。
+`make api` 在 port 8000 啟動 FastAPI，`make web` 在 port 3000 啟動聊天頁。瀏覽器只連聊天頁自己的網域，`/api/*` 由 Next.js 轉給 `API_ORIGIN`（預設 `http://localhost:8000`）。
 
 `make check` 跑 Python 的檢查，`make web-check` 跑聊天頁的 lint、型別檢查、測試與 build。
 
-`contracts/chat-sse/` 是後端測試錄下的 SSE 串流，前端測試用同一批檔案驗證解析。改了事件格式後用 `make sse-fixtures` 重錄。
+`contracts/chat-sse/` 放的是後端實際送出的 SSE 事件範例，由後端測試產生。前端測試讀同一批檔案，確認自己解析得了。兩邊格式對不上時測試會失敗。刻意改了事件格式之後，執行 `make sse-fixtures` 重新產生這些檔案，再把它們一起 commit。
