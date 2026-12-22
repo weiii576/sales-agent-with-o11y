@@ -1,4 +1,4 @@
-.PHONY: sync up down db-shell migrate seed reindex eval-retrieval eval-retrieval-all eval-agent eval-agent-baseline product-pages api web web-install web-lint web-typecheck web-test web-build web-check lint fmt typecheck test check sse-fixtures hooks secrets-scan
+.PHONY: sync up down db-shell migrate seed reindex langsmith-setup eval-retrieval eval-retrieval-all eval-agent eval-agent-baseline eval-judges eval-judges-baseline product-pages api worker web web-install web-lint web-typecheck web-test web-build web-check lint fmt typecheck test check sse-fixtures hooks secrets-scan
 
 sync:
 	uv sync --locked
@@ -21,6 +21,9 @@ seed:
 reindex:
 	APP_VERSION=$$(git rev-parse --short HEAD) uv run python -m sales_core.index.cli $(if $(DOC),--doc $(DOC))
 
+langsmith-setup:
+	uv run python -m sales_core.feedback.review_setup
+
 eval-retrieval:
 	uv run python evals/retrieval_eval.py --check-baseline
 
@@ -33,11 +36,20 @@ eval-agent:
 eval-agent-baseline:
 	uv run python evals/agent_eval.py --runs 5 --write-baseline
 
+eval-judges:
+	uv run python evals/judge_eval.py --check-baseline
+
+eval-judges-baseline:
+	uv run python evals/judge_eval.py --runs 3 --write-baseline
+
 product-pages:
 	uv run --env-file .env python scripts/generate_product_pages.py seeds/products.yaml kb/products
 
 api:
 	APP_VERSION=$$(git rev-parse --short HEAD) uv run uvicorn sales_api.main:app --reload
+
+worker:
+	uv run python -m sales_worker.main
 
 web-install:
 	cd apps/web && pnpm install --frozen-lockfile

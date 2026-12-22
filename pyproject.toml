@@ -37,6 +37,7 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 [tool.ruff.lint.per-file-ignores]
 "packages/core/src/sales_core/agent/prompt.py" = ["E501"]
 "packages/core/src/sales_core/judging/prompts.py" = ["E501"]
+"packages/core/src/sales_core/feedback/review_setup.py" = ["E501"]
 
 [tool.mypy]
 strict = true

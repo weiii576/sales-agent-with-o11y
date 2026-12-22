@@ -1,0 +1,31 @@
+name: judge-eval
+
+on:
+  pull_request:
+    paths:
+      - packages/core/src/sales_core/judging/**
+      - packages/core/src/sales_core/settings.py
+      - evals/judge_*
+      - uv.lock
+      - .github/workflows/judge-eval.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: judge-eval-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  judge-eval:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      DEEPINFRA_API_KEY: ${{ secrets.DEEPINFRA_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: make sync
+      - run: make eval-judges

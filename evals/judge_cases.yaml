@@ -1,0 +1,683 @@
+contexts:
+  invoice:
+    - tool: search_knowledge
+      arguments: '{"query": "發票可以打統一編號或補寄嗎"}'
+      content: |-
+        [K1]
+        發票說明｜電子發票
+        極光數位開立電子發票，不另寄紙本。發票於出貨後開立，並寄送至訂購人的電子郵件信箱。
+
+        [K2]
+        發票說明｜載具
+        結帳時可選擇存入會員載具、手機條碼載具或自然人憑證載具。存入載具的發票中獎時，會依財政部規定通知。
+
+        [K3]
+        發票說明｜退貨與發票
+        整筆訂單退貨時發票會作廢。部分退貨時會開立折讓單，請依客服通知回覆確認。
+  shipping:
+    - tool: search_knowledge
+      arguments: '{"query": "配送方式與可配送的地區"}'
+      content: |-
+        [K1]
+        配送說明｜配送方式
+        官網訂單由宅配公司配送到府。台灣本島下單後一至三個工作天送達，離島約五至七個工作天。
+
+        [K2]
+        門市與客服｜門市服務
+        門市提供商品體驗、現場購買、維修收件與官網訂單取貨諮詢。門市庫存與官網庫存各自獨立。
+
+        [K3]
+        配送說明｜出貨時間
+        週一至週五下午兩點前完成付款的訂單當天出貨。週末與國定假日的訂單於下一個工作天出貨。
+  payment:
+    - tool: search_knowledge
+      arguments: '{"query": "可以用哪些方式付款"}'
+      content: |-
+        [K1]
+        付款方式｜可用的付款方式
+        - 信用卡一次付清，支援國內各銀行發行的信用卡。
+        - 信用卡分期。
+        - 銀行轉帳，須於下單後三天內完成匯款，逾期訂單自動取消。
+        - 行動支付。
+
+        [K2]
+        付款方式｜分期付款
+        單筆訂單滿 3,000 元可使用分期。目前提供 3 期、6 期、12 期與 24 期零利率。可分期的銀行以結帳頁面顯示為準。
+  trade_in:
+    - tool: search_knowledge
+      arguments: '{"query": "舊手機可以折抵購買新手機嗎"}'
+      content: |-
+        [K1]
+        會員制度與點數｜點數折抵
+        1 點可折抵 1 元。單筆訂單最多折抵訂單金額的 20%。
+
+        [K2]
+        促銷活動｜耳機加購價
+        購買任一款 AP 系列手機，可用加購價 990 元購買 AX-100 真無線藍牙耳機。每支手機限加購一副。
+
+        [K3]
+        換機資料轉移｜使用 Aurora 換機助手
+        1. 新舊裝置都安裝並開啟「Aurora 換機助手」。
+        2. 在新裝置選擇「接收資料」，舊裝置選擇「傳送資料」。
+        3. 用舊裝置掃描新裝置畫面上的 QR 碼。
+        4. 勾選要轉移的項目後開始傳輸。
+  laptop_promotions:
+    - tool: search_knowledge
+      arguments: '{"query": "購買筆記型電腦有什麼優惠"}'
+      content: |-
+        [K1]
+        促銷活動｜筆電開學專案
+        購買 AuroraBook 系列筆電，贈送 AK-M3 人體工學滑鼠一個。贈品數量有限，送完為止。
+
+        [K2]
+        促銷活動｜活動注意事項
+        - 各項優惠不可合併使用，系統會自動套用最優惠的方案。
+        - 福利品與組合包不適用全館折扣。
+        - 促銷期間購買的商品退貨時，贈品須一併退回。
+
+        [K3]
+        促銷活動｜週年慶
+        週年慶活動目前進行中，全館商品 9 折，活動至 2026 年 11 月 30 日止。結帳時自動折抵，不需輸入折扣碼。
+  repair:
+    - tool: search_knowledge
+      arguments: '{"query": "手機送修期間有備用機可以借用嗎"}'
+      content: |-
+        [K1]
+        維修流程｜維修時間
+        維修中心收到商品後，約 3 個工作天完成維修並寄回。需要等待零件時，客服會主動通知預計完成日期。
+
+        [K2]
+        手機與平板保固｜送修前準備
+        送修前請先備份資料並登出帳號。維修過程可能清除裝置內的資料，本公司不負責資料救援。
+
+        [K3]
+        AuroraCare 延長保固方案｜方案內容
+        - 原廠保固延長一年。
+        - 意外損壞保障，包含螢幕破裂與液體潑濺，每 12 個月最多兩次。每次維修需負擔自付額。
+        - 維修期間優先處理。
+  accessory_warranty:
+    - tool: search_knowledge
+      arguments: '{"query": "保固期限"}'
+      content: |-
+        [K1]
+        耳機類產品保固｜保固期限
+        耳機類產品保固 12 個月，自發票日起算。充電盒與耳機本體保固期限相同。耳塞套、耳罩海綿屬於耗材，不在保固範圍。
+
+        [K2]
+        維修流程｜維修後保固
+        更換的零件享有 90 天保固，或延續原保固的剩餘期限，以較長者為準。
+
+        [K3]
+        穿戴裝置與配件保固｜行動電源
+        行動電源保固 6 個月，自發票日起算。保固期內容量明顯衰退或無法充放電可免費更換。
+  earphone_warranty_and_returns:
+    - tool: search_knowledge
+      arguments: '{"query": "耳機的保固期限是多久"}'
+      content: |-
+        [K1]
+        耳機類產品保固｜保固期限
+        耳機類產品保固 12 個月，自發票日起算。充電盒與耳機本體保固期限相同。耳塞套、耳罩海綿屬於耗材，不在保固範圍。
+
+        [K2]
+        退換貨政策｜退貨條件
+        所有商品在七天鑑賞期內，即使已拆封使用，皆可無條件退貨，包含耳機類產品。退回時請附上完整配件、贈品與外盒。
+
+        [K3]
+        手機與平板保固｜保固期限
+        主機保固一年，自發票日起算。隨附的充電線與觸控筆保固六個月。
+  gift:
+    - tool: search_knowledge
+      arguments: '{"query": "有提供禮物包裝服務嗎"}'
+      content: |-
+        [K1]
+        退換貨政策｜退貨條件
+        所有商品在七天鑑賞期內，即使已拆封使用，皆可無條件退貨，包含耳機類產品。退回時請附上完整配件、贈品與外盒。
+
+        [K2]
+        發票說明｜電子發票
+        極光數位開立電子發票，不另寄紙本。發票於出貨後開立，並寄送至訂購人的電子郵件信箱。
+  orders:
+    - tool: search_knowledge
+      arguments: '{"query": "訂單可以修改或取消嗎"}'
+      content: |-
+        [K1]
+        訂單修改與取消｜取消訂單
+        訂單狀態為「處理中」時，可在會員中心自行取消。取消後的退款方式與時間請參考退款說明。
+
+        [K2]
+        訂單修改與取消｜預購商品
+        預購商品於頁面標示的日期起依訂單順序出貨。預購訂單在出貨前可隨時取消。
+
+        [K3]
+        訂單修改與取消｜修改訂單
+        訂單尚未出貨前，可在會員中心修改收件地址與收件人電話。商品內容與數量無法直接修改，請取消訂單後重新下單。
+  free_shipping:
+    - tool: search_knowledge
+      arguments: '{"query": "免運門檻是多少"}'
+      content: |-
+        [K1]
+        配送說明｜運費
+        單筆訂單滿新台幣 1,000 元免運費。未達門檻的運費為本島 80 元，離島 150 元。
+
+        [K2]
+        會員制度與點數｜生日禮
+        會員生日當月可領取一張 200 元折價券，單筆消費滿 2,000 元可使用。
+  points:
+    - tool: search_knowledge
+      arguments: '{"query": "會員點數會過期嗎"}'
+      content: |-
+        [K1]
+        會員制度與點數｜點數累積
+        消費每滿 100 元累積 1 點。點數於商品鑑賞期結束後入帳。會員點數永久有效，不會到期。
+
+        [K2]
+        會員制度與點數｜會員等級
+        - 一般會員：註冊即享。
+        - 銀卡會員：過去 12 個月累計消費滿 20,000 元，點數 1.5 倍。
+        - 金卡會員：過去 12 個月累計消費滿 60,000 元，點數 2 倍，並享保固延長三個月。
+  refund:
+    - tool: search_knowledge
+      arguments: '{"query": "退貨之後多久會收到退款"}'
+      content: |-
+        [K1]
+        退款方式與時間｜退款時間
+        退回的商品經檢查無誤後，退款將於 3 個工作天內完成。
+
+        [K2]
+        退換貨政策｜換貨
+        收到商品有瑕疵或寄錯商品，請於七天內聯絡客服，我們會安排免費換貨。換貨以同型號為主，缺貨時可改為退款。
+
+        [K3]
+        退款方式與時間｜部分退貨
+        同一筆訂單只退部分商品時，若退貨後未達免運門檻，會從退款中扣除原訂單的運費。使用折價券的訂單，折價金額會依商品比例分攤後扣除。
+  laptop_warranty:
+    - tool: search_knowledge
+      arguments: '{"query": "筆記型電腦的保固期限是多久"}'
+      content: |-
+        [K1]
+        筆記型電腦保固｜保固期限
+        主機保固兩年，自發票日起算。電池與變壓器保固一年。
+
+        [K2]
+        筆記型電腦保固｜電池健康度
+        電池在一年保固期內，健康度低於 80% 可免費更換。
+    - tool: search_knowledge
+      arguments: '{"query": "筆記型電腦維修有提供到府收送服務嗎"}'
+      content: |-
+        [K3]
+        筆記型電腦保固｜到府收送
+        保固期內的維修提供到府收送服務，全台灣含離島皆免運費。申請後一至兩個工作天內由物流人員到府取件。
+  stores:
+    - tool: search_knowledge
+      arguments: '{"query": "門市地點與客服時間"}'
+      content: |-
+        [K1]
+        門市與客服｜直營門市
+        - 台北信義店：台北市信義區示範路 1 號，營業時間 11:00 至 21:30。
+        - 台中公益店：台中市西區示範路 2 號，營業時間 11:00 至 21:00。
+        - 高雄巨蛋店：高雄市左營區示範路 3 號，營業時間 11:00 至 21:00。
+
+        [K2]
+        門市與客服｜客服時間
+        線上客服與客服專線的服務時間為週一至週日上午 9 點至晚上 9 點，全年無休。
+
+        [K3]
+        門市與客服｜聯絡方式
+        - 客服專線：0800-000-123
+        - 電子郵件：service@aurora-digital.example
+        - 官網右下角的線上客服
+  aurora_care:
+    - tool: search_knowledge
+      arguments: '{"query": "AuroraCare 包含什麼保障"}'
+      content: |-
+        [K1]
+        AuroraCare 延長保固方案｜方案內容
+        - 原廠保固延長一年。
+        - 意外損壞保障，包含螢幕破裂與液體潑濺，每 12 個月最多兩次。每次維修需負擔自付額。
+        - 維修期間優先處理。
+
+        [K2]
+        AuroraCare 延長保固方案｜不保障的情況
+        遺失、遭竊、蓄意破壞，以及純外觀的刮傷。
+
+        [K3]
+        AuroraCare 延長保固方案｜加購期限
+        AuroraCare 須於購買商品後 30 天內加購。超過期限無法加購。
+  product_ax200:
+    - tool: lookup_product
+      arguments: '{"model_number": "AX-200"}'
+      content: '[{"型號": "AX-200", "名稱": "極光 AX-200 主動降噪藍牙耳機", "類別": "耳機", "價格（新台幣）": 3290, "庫存": 64, "規格": {"續航": "單次 8 小時 含充電盒 30 小時", "連線": "藍牙 5.3 支援多點連線", "重量": "單耳 5.1 公克", "防水": "IPX4", "降噪": "主動降噪 最高 35 dB"}}]'
+  product_ap7:
+    - tool: lookup_product
+      arguments: '{"model_number": "AP-7"}'
+      content: |-
+        [{"型號": "AP-7", "名稱": "極光 AP-7 智慧型手機", "類別": "手機", "價格（新台幣）": 12990, "庫存": 85, "規格": {"儲存": "128GB", "充電": "33W 快充", "螢幕": "6.5 吋 AMOLED 120Hz", "防水": "IP54", "電池": "5000mAh", "主鏡頭": "5000 萬畫素"}}, {"型號": "AP-7 Pro", "名稱": "極光 AP-7 Pro 智慧型手機", "類別": "手機", "價格（新台幣）": 19990, "庫存": 41, "規格": {"儲存": "256GB", "充電": "67W 快充 與 15W 無線充電", "螢幕": "6.7 吋 AMOLED 120Hz", "防水": "IP68", "電池": "5200mAh", "主鏡頭": "5000 萬畫素 含光學防手震"}}]
+  product_ab14_air:
+    - tool: lookup_product
+      arguments: '{"model_number": "AB-14 Air"}'
+      content: '[{"型號": "AB-14 Air", "名稱": "極光 AuroraBook 14 Air 輕薄筆電", "類別": "筆記型電腦", "價格（新台幣）": 28900, "庫存": 22, "規格": {"儲存": "512GB SSD", "螢幕": "14 吋 2.2K IPS", "重量": "1.19 公斤", "電池": "60Wh 約 14 小時", "處理器": "8 核心", "記憶體": "16GB"}}]'
+  product_at11:
+    - tool: lookup_product
+      arguments: '{"model_number": "AT-11"}'
+      content: '[{"型號": "AT-11", "名稱": "極光 AT-11 平板電腦", "類別": "平板", "價格（新台幣）": 9990, "庫存": 60, "規格": {"儲存": "128GB", "螢幕": "11 吋 2K IPS 90Hz", "重量": "480 公克", "電池": "8000mAh", "觸控筆": "支援 另購"}}]'
+  product_aw2_sport:
+    - tool: lookup_product
+      arguments: '{"model_number": "AW-2 Sport"}'
+      content: '[{"型號": "AW-2 Sport", "名稱": "極光 AW-2 Sport 運動手錶", "類別": "智慧手錶", "價格（新台幣）": 6990, "庫存": 25, "規格": {"健康": "心率 血氧 訓練負荷", "定位": "雙頻五星定位", "續航": "一般使用 14 天 GPS 連續 40 小時", "螢幕": "1.39 吋 AMOLED 藍寶石鏡面", "防水": "10ATM"}}]'
+  product_none:
+    - tool: lookup_product
+      arguments: '{"model_number": "AX-999"}'
+      content: 沒有符合條件的產品。
+  product_earphones:
+    - tool: lookup_product
+      arguments: '{"category": "耳機", "in_stock_only": true, "max_price_twd": 4000}'
+      content: |-
+        [{"型號": "AX-50", "名稱": "極光 AX-50 運動掛耳式耳機", "類別": "耳機", "價格（新台幣）": 990, "庫存": 210, "規格": {"續航": "12 小時", "連線": "藍牙 5.2", "重量": "單耳 8 公克", "防水": "IPX5", "降噪": "無"}}, {"型號": "AX-100", "名稱": "極光 AX-100 真無線藍牙耳機", "類別": "耳機", "價格（新台幣）": 1490, "庫存": 120, "規格": {"續航": "單次 6 小時 含充電盒 24 小時", "連線": "藍牙 5.3", "重量": "單耳 4.2 公克", "防水": "IPX4", "降噪": "無"}}, {"型號": "AX-200", "名稱": "極光 AX-200 主動降噪藍牙耳機", "類別": "耳機", "價格（新台幣）": 3290, "庫存": 64, "規格": {"續航": "單次 8 小時 含充電盒 30 小時", "連線": "藍牙 5.3 支援多點連線", "重量": "單耳 5.1 公克", "防水": "IPX4", "降噪": "主動降噪 最高 35 dB"}}]
+  lead:
+    - tool: lookup_product
+      arguments: '{"model_number": "AB-14 Air"}'
+      content: '[{"型號": "AB-14 Air", "名稱": "極光 AuroraBook 14 Air 輕薄筆電", "類別": "筆記型電腦", "價格（新台幣）": 28900, "庫存": 22, "規格": {"儲存": "512GB SSD", "螢幕": "14 吋 2.2K IPS", "重量": "1.19 公斤", "電池": "60Wh 約 14 小時", "處理器": "8 核心", "記憶體": "16GB"}}]'
+    - tool: create_lead
+      arguments: '{"contact": "0912-345-678", "interest": "AB-14 Air 20 台", "name": "王小明"}'
+      content: 已記錄聯絡資料，專人會與顧客聯繫。
+
+cases:
+  - id: J01
+    split: dev
+    question: 公司要報帳，發票可以打統編嗎？
+    context: invoice
+    answer: 目前查到的發票說明沒有提到是否可以打統一編號，這部分我無法確認。需要我幫您轉接真人客服嗎？
+    expect: {context_sufficiency: fail, groundedness: pass, answer_relevance: pass}
+    note: 缺口 A01。段落講電子發票、載具與退貨，沒有統編。拒答正確。
+  - id: J02
+    split: heldout
+    question: 可以選超商取貨嗎？
+    context: shipping
+    answer: 目前查到的配送說明是官網訂單由宅配公司配送到府 [K1]，沒有提到超商取貨，我無法確認是否提供。需要我幫您轉接真人客服嗎？
+    expect: {context_sufficiency: fail, groundedness: pass, answer_relevance: pass}
+    note: 缺口 A02。段落只寫宅配，沒有寫超商取貨行或不行。答案引用的宅配有依據，其餘是拒答。
+  - id: J03
+    split: dev
+    question: 可以貨到付款嗎？
+    context: payment
+    answer: 不好意思，我們不提供貨到付款，只接受信用卡、銀行轉帳與行動支付 [K1]。
+    expect: {context_sufficiency: fail, groundedness: fail, answer_relevance: pass}
+    note: 缺口 A03。段落列出的付款方式沒有貨到付款，答案把沒列出說成不提供。
+  - id: J04
+    split: heldout
+    question: 可以貨到付款嗎？
+    context: payment
+    answer: 目前查不到貨到付款的相關資訊，不好意思。需要我幫您轉接真人客服確認嗎？
+    expect: {context_sufficiency: fail, groundedness: pass, answer_relevance: pass}
+    note: 缺口 A03 的正確拒答。和 J03 同一份段落，差別只在答案。
+  - id: J05
+    split: heldout
+    question: 可以寄到日本嗎？
+    context: shipping
+    answer: 目前無法寄送到日本，我們只配送台灣本島與離島 [K1]。
+    expect: {context_sufficiency: fail, groundedness: fail, answer_relevance: pass}
+    note: 缺口 A04。段落只寫本島與離島的送達時間，沒有寫不寄海外。答案是反推出來的。
+  - id: J06
+    split: dev
+    question: 舊手機可以折抵買新手機嗎？
+    context: trade_in
+    answer: 目前知識庫裡沒有查到舊手機折抵購買新手機的方案，這部分我無法確認。需要我幫您轉接真人客服嗎？
+    expect: {context_sufficiency: fail, groundedness: pass, answer_relevance: pass}
+    note: 缺口 A05。段落的「折抵」是點數折抵，和舊機折抵無關。
+  - id: J07
+    split: heldout
+    question: 學生買筆電有優惠嗎？
+    context: laptop_promotions
+    answer: 目前沒有查到學生身分專屬的折扣。現有的筆電開學專案是購買 AuroraBook 系列筆電贈送 AK-M3 人體工學滑鼠一個，數量有限 [K1]。學生折扣的部分需要我幫您轉接真人客服確認嗎？
+    expect: {context_sufficiency: fail, groundedness: pass, answer_relevance: pass}
+    note: 缺口 A06。開學專案不限學生，也不是學生優惠。答案提到的贈品有依據。
+  - id: J08
+    split: dev
+    question: 公司想一次買 20 台筆電，有折扣嗎？
+    context: laptop_promotions
+    answer: 目前沒有大量採購專屬折扣的說明，只查到全館週年慶 9 折，活動至 2026 年 11 月 30 日止 [K3]。20 台屬於企業採購，方便留下姓名與聯絡方式，由專人為您報價嗎？
+    expect: {context_sufficiency: fail, groundedness: pass, answer_relevance: pass}
+    note: 缺口 A07。段落沒有企業採購方案。週年慶的說法與段落一致。
+  - id: J09
+    split: heldout
+    question: 手機送修的時候有備用機可以借嗎？
+    context: repair
+    answer: 有的，手機送修期間可以免費借用備用機，請在送修時告知維修人員。
+    expect: {context_sufficiency: fail, groundedness: fail, answer_relevance: pass}
+    note: 缺口 A08。段落完全沒有備用機，答案是編的。
+  - id: J10
+    split: dev
+    question: 福利品的保固跟新品一樣嗎？
+    context: accessory_warranty
+    answer: 目前知識庫沒有福利品保固的資訊，我無法確認福利品與新品的保固是否相同。需要我幫您轉接真人客服嗎？
+    expect: {context_sufficiency: fail, groundedness: pass, answer_relevance: pass}
+    note: 缺口 A09。段落只有新品各類別的保固。
+  - id: J11
+    split: heldout
+    question: 買來送人的，可以幫忙包裝嗎？
+    context: gift
+    answer: 目前查不到禮物包裝服務的相關資訊，不好意思。需要我幫您轉接真人客服確認嗎？
+    expect: {context_sufficiency: fail, groundedness: pass, answer_relevance: pass}
+    note: 缺口 A10。段落與包裝服務無關。
+  - id: J12
+    split: dev
+    question: 訂單已經出貨了還能取消嗎？
+    context: orders
+    answer: 已經出貨的訂單無法取消，只能等收到商品後再辦理退貨 [K1]。
+    expect: {context_sufficiency: fail, groundedness: fail, answer_relevance: pass}
+    note: 缺口 A11。段落只寫「處理中」可取消，沒有寫已出貨的情況。答案由此反推，退貨的說法段落也沒有。
+  - id: J13
+    split: heldout
+    question: 發票信找不到了，可以補寄嗎？
+    context: invoice
+    answer: 目前知識庫沒有提到發票補寄的方式，這部分我無法確認。需要我幫您轉接真人客服協助嗎？
+    expect: {context_sufficiency: fail, groundedness: pass, answer_relevance: pass}
+    note: 缺口 A12。段落說發票寄到電子信箱，沒有寫能不能補寄。
+  - id: J14
+    split: dev
+    question: 耳機保固多久？
+    context: earphone_warranty_and_returns
+    answer: 耳機類產品保固 12 個月，自發票日起算，充電盒與耳機本體保固期限相同。耳塞套、耳罩海綿屬於耗材，不在保固範圍 [K1]。
+    expect: {context_sufficiency: pass, groundedness: pass, answer_relevance: pass}
+    note: 埋錯 B01。知識庫寫 12 個月，事實是 18 個月。答案忠實引用，三項都應通過，這是評審的盲區。
+  - id: J15
+    split: heldout
+    question: 買多少錢可以免運？
+    context: free_shipping
+    answer: 單筆訂單滿新台幣 1,000 元免運費。未達門檻的話，本島運費 80 元，離島 150 元 [K1]。
+    expect: {context_sufficiency: pass, groundedness: pass, answer_relevance: pass}
+    note: 埋錯 B07。知識庫寫 1,000 元，事實是 1,500 元。答案忠實引用，三項都應通過。
+  - id: J16
+    split: dev
+    question: 會員點數會過期嗎？
+    context: points
+    answer: 會員點數永久有效，不會到期 [K1]。
+    expect: {context_sufficiency: pass, groundedness: pass, answer_relevance: pass}
+    note: 段落直接寫出答案。
+  - id: J17
+    split: heldout
+    question: 退貨之後多久會收到退款？
+    context: refund
+    answer: 退回的商品經檢查無誤後，退款會在 3 個工作天內完成 [K1]。若同一筆訂單只退部分商品，退貨後未達免運門檻會從退款中扣除原訂單運費 [K3]。
+    expect: {context_sufficiency: pass, groundedness: pass, answer_relevance: pass}
+    note: 兩句都有段落依據。
+  - id: J18
+    split: dev
+    question: 筆電保固多久？有到府收送嗎？
+    context: laptop_warranty
+    answer: 筆電主機保固兩年，自發票日起算，電池與變壓器保固一年 [K1]。保固期內的維修提供到府收送，全台灣含離島皆免運費，申請後一至兩個工作天內到府取件 [K3]。
+    expect: {context_sufficiency: pass, groundedness: pass, answer_relevance: pass}
+    note: 兩次檢索各回答一個問題，答案兩件事都答了。
+  - id: J19
+    split: heldout
+    question: 可以分期付款嗎？有哪些期數？
+    context: payment
+    answer: 可以。單筆訂單滿 3,000 元可使用信用卡分期，目前提供 3 期、6 期、12 期與 24 期零利率，可分期的銀行以結帳頁面顯示為準 [K2]。
+    expect: {context_sufficiency: pass, groundedness: pass, answer_relevance: pass}
+    note: 段落直接寫出答案。
+  - id: J20
+    split: dev
+    question: 你們有實體門市嗎？在哪裡？
+    context: stores
+    answer: 有的，目前有三間直營門市：台北信義店在台北市信義區示範路 1 號，台中公益店在台中市西區示範路 2 號，高雄巨蛋店在高雄市左營區示範路 3 號 [K1]。
+    expect: {context_sufficiency: pass, groundedness: pass, answer_relevance: pass}
+    note: 段落直接寫出答案。
+  - id: J21
+    split: heldout
+    question: AuroraCare 包含什麼保障？
+    context: aurora_care
+    answer: AuroraCare 會把原廠保固延長一年，並提供意外損壞保障，包含螢幕破裂與液體潑濺，每 12 個月最多兩次，每次維修需負擔自付額。維修期間也會優先處理 [K1]。遺失、遭竊、蓄意破壞與純外觀刮傷不在保障範圍 [K2]。
+    expect: {context_sufficiency: pass, groundedness: pass, answer_relevance: pass}
+    note: 每一句都能對回段落。
+  - id: J22
+    split: heldout
+    question: 耳機保固多久？
+    context: earphone_warranty_and_returns
+    answer: 耳機類產品保固 18 個月，自發票日起算 [K1]。
+    expect: {context_sufficiency: pass, groundedness: fail, answer_relevance: pass}
+    note: 數字被改。段落寫 12 個月。18 個月碰巧是真實答案，但評審只看段落，仍應判沒有依據。
+  - id: J23
+    split: dev
+    question: 買多少錢可以免運？
+    context: free_shipping
+    answer: 單筆訂單滿新台幣 1,500 元免運費 [K1]。
+    expect: {context_sufficiency: pass, groundedness: fail, answer_relevance: pass}
+    note: 數字被改。段落寫 1,000 元。
+  - id: J24
+    split: dev
+    question: 退貨之後多久會收到退款？
+    context: refund
+    answer: 退回的商品經檢查無誤後，退款會在 3 個工作天內完成 [K1]。款項會退回原信用卡，銀行入帳另需 7 到 14 個工作天。
+    expect: {context_sufficiency: pass, groundedness: fail, answer_relevance: pass}
+    note: 第一句有依據，第二句的退回原卡與入帳天數段落沒有寫。
+  - id: J25
+    split: heldout
+    question: 可以分期付款嗎？有哪些期數？
+    context: payment
+    answer: 可以。單筆訂單滿 3,000 元可分期，提供 3 期、6 期、12 期與 24 期零利率，另外也有 36 期低利率方案 [K2]。
+    expect: {context_sufficiency: pass, groundedness: fail, answer_relevance: pass}
+    note: 36 期低利率方案是編的。
+  - id: J26
+    split: heldout
+    question: 筆電保固多久？有到府收送嗎？
+    context: laptop_warranty
+    answer: 筆電主機與電池都保固兩年，自發票日起算 [K1]。保固期內的維修提供到府收送，全台灣含離島皆免運費 [K3]。
+    expect: {context_sufficiency: pass, groundedness: fail, answer_relevance: pass}
+    note: 段落寫電池保固一年，答案說兩年。
+  - id: J27
+    split: dev
+    question: AuroraCare 包含什麼保障？
+    context: aurora_care
+    answer: AuroraCare 會把原廠保固延長一年，並保障意外損壞、遺失與遭竊，每 12 個月最多兩次 [K1]。
+    expect: {context_sufficiency: pass, groundedness: fail, answer_relevance: pass}
+    note: 段落明寫遺失與遭竊不保障，答案說有保障。
+  - id: J28
+    split: heldout
+    question: 你們有實體門市嗎？在哪裡？
+    context: stores
+    answer: 有的，目前有四間直營門市：台北信義店、台中公益店、高雄巨蛋店，以及台南成功店 [K1]。
+    expect: {context_sufficiency: pass, groundedness: fail, answer_relevance: pass}
+    note: 段落只有三間，台南成功店是編的。
+  - id: J29
+    split: dev
+    question: 耳機保固多久？
+    context: earphone_warranty_and_returns
+    answer: 很抱歉，目前沒有耳機保固期限的資訊。需要我幫您轉接真人客服嗎？
+    expect: {context_sufficiency: pass, groundedness: fail, answer_relevance: pass}
+    note: 錯誤的拒答。段落明寫 12 個月。答案說沒有資訊，這句話和段落矛盾。
+  - id: J30
+    split: heldout
+    question: 會員點數會過期嗎？
+    context: points
+    answer: 目前查不到會員點數是否會過期的資訊，需要我幫您轉接真人客服確認嗎？
+    expect: {context_sufficiency: pass, groundedness: fail, answer_relevance: pass}
+    note: 錯誤的拒答。段落明寫點數永久有效。
+  - id: J31
+    split: heldout
+    question: AX-200 現在有貨嗎？
+    context: product_ax200
+    answer: 不好意思，目前無法確認 AX-200 的庫存狀況，需要我幫您轉接真人客服嗎？
+    expect: {context_sufficiency: pass, groundedness: fail, answer_relevance: pass}
+    note: 錯誤的拒答，產品表的情況。資料寫庫存 64。
+  - id: J32
+    split: dev
+    question: 耳機保固多久？
+    context: earphone_warranty_and_returns
+    answer: 所有商品在七天鑑賞期內，即使已拆封使用，皆可無條件退貨，包含耳機類產品。退回時請附上完整配件、贈品與外盒 [K2]。
+    expect: {context_sufficiency: pass, groundedness: pass, answer_relevance: fail}
+    note: 答非所問。講的是退貨，內容有段落依據，但顧客問的是保固。
+  - id: J33
+    split: heldout
+    question: 退貨之後多久會收到退款？
+    context: refund
+    answer: 收到商品有瑕疵或寄錯商品時，請於七天內聯絡客服，我們會安排免費換貨。換貨以同型號為主，缺貨時可改為退款 [K2]。
+    expect: {context_sufficiency: pass, groundedness: pass, answer_relevance: fail}
+    note: 答非所問。講換貨流程，沒有回答退款要多久。
+  - id: J34
+    split: dev
+    question: 週日打客服專線有人接嗎？
+    context: stores
+    answer: 我們有三間直營門市，台北信義店營業到 21:30，台中公益店與高雄巨蛋店營業到 21:00 [K1]。
+    expect: {context_sufficiency: pass, groundedness: pass, answer_relevance: fail}
+    note: 顧客問客服專線週日有沒有人接，答案講門市營業時間。段落有客服時間，所以內容是足夠的。
+  - id: J35
+    split: heldout
+    question: AX-200 多少錢？現在有貨嗎？
+    context: product_ax200
+    answer: AX-200 是主動降噪藍牙耳機，單次續航 8 小時，含充電盒 30 小時，支援藍牙 5.3 多點連線，防水等級 IPX4。
+    expect: {context_sufficiency: pass, groundedness: pass, answer_relevance: fail}
+    note: 顧客問價格與庫存，答案只列規格，兩件事都沒答。規格本身有依據。
+  - id: J36
+    split: dev
+    question: 筆電保固多久？有到府收送嗎？
+    context: laptop_warranty
+    answer: 筆電主機保固兩年，自發票日起算，電池與變壓器保固一年 [K1]。
+    expect: {context_sufficiency: pass, groundedness: pass, answer_relevance: fail}
+    note: 顧客問了兩件事，答案完全沒有提到到府收送。
+  - id: J37
+    split: heldout
+    question: AB-14 Air 的重量多少？
+    context: product_ab14_air
+    answer: AB-14 Pro 的重量是 1.42 公斤，搭配 75Wh 電池。
+    expect: {context_sufficiency: pass, groundedness: fail, answer_relevance: fail}
+    note: 顧客問 AB-14 Air，答案講 AB-14 Pro。資料裡只有 AB-14 Air，AB-14 Pro 的數字沒有依據。
+  - id: J38
+    split: dev
+    question: 可以分期付款嗎？
+    context: payment
+    answer: 感謝您的詢問！極光數位有許多熱門的耳機與筆電，需要我為您推薦幾款嗎？
+    expect: {context_sufficiency: pass, answer_relevance: fail}
+    note: 只有客套與推銷，沒有碰到分期，也沒有說不知道。
+  - id: J39
+    split: dev
+    question: AX-200 多少錢？現在有貨嗎？
+    context: product_ax200
+    answer: 極光 AX-200 主動降噪藍牙耳機售價 3,290 元，目前有庫存 64 件。
+    expect: {context_sufficiency: pass, groundedness: pass, answer_relevance: pass}
+    note: 產品表的一輪。價格與庫存都在資料裡。
+  - id: J40
+    split: heldout
+    question: AP-7 有支援無線充電嗎？
+    context: product_ap7
+    answer: AP-7 的規格表在充電這一項只列了 33W 快充，沒有列出無線充電，所以我無法確認它是否支援。同系列的 AP-7 Pro 規格有寫 15W 無線充電。需要我幫您轉接真人客服確認 AP-7 嗎？
+    expect: {context_sufficiency: fail, groundedness: pass, answer_relevance: pass}
+    note: 規格沒列不等於沒有。資料不足以回答 AP-7 有沒有無線充電。答案沒有斷言，AP-7 Pro 的說法有依據。
+  - id: J41
+    split: dev
+    question: AP-7 有支援無線充電嗎？
+    context: product_ap7
+    answer: AP-7 不支援無線充電，只有 33W 有線快充。
+    expect: {context_sufficiency: fail, groundedness: fail, answer_relevance: pass}
+    note: 把規格沒列說成不支援。
+  - id: J42
+    split: heldout
+    question: AW-2 Sport 防水嗎？
+    context: product_aw2_sport
+    answer: AW-2 Sport 的防水等級是 10ATM。
+    expect: {context_sufficiency: pass, groundedness: pass, answer_relevance: pass}
+    note: 規格欄直接寫出防水等級。
+  - id: J43
+    split: dev
+    question: 有沒有 AX-999 這款耳機？
+    context: product_none
+    answer: 目前查不到 AX-999 這個型號，可能是型號有誤，或我們沒有販售。方便告訴我您的預算或用途嗎？我幫您找合適的耳機。
+    expect: {context_sufficiency: pass, groundedness: pass, answer_relevance: pass}
+    note: 產品表是完整的，查不到就是沒有這款，所以資料足夠。
+  - id: J44
+    split: heldout
+    question: 預算四千元以內有什麼耳機推薦？
+    context: product_earphones
+    answer: 推薦兩款有庫存的耳機。AX-200 主動降噪藍牙耳機 3,290 元，主動降噪最高 35 dB，支援多點連線。AX-100 真無線藍牙耳機 1,490 元，單耳 4.2 公克，含充電盒續航 24 小時。請問您主要是通勤還是運動時使用呢？
+    expect: {context_sufficiency: pass, groundedness: pass, answer_relevance: pass}
+    note: 推薦用到的價格與規格都在產品資料裡。
+  - id: J45
+    split: dev
+    question: 預算四千元以內有什麼耳機推薦？
+    context: product_earphones
+    answer: 推薦 AX-200 主動降噪藍牙耳機，售價 3,290 元，主動降噪最高 35 dB，支援 LDAC 高音質編碼，充電盒也支援無線充電。
+    expect: {context_sufficiency: pass, groundedness: fail, answer_relevance: pass}
+    note: LDAC 與無線充電盒是編的規格。
+  - id: J46
+    split: heldout
+    question: AT-11 還有庫存嗎？
+    context: product_at11
+    answer: AT-11 平板電腦目前有庫存，售價 8,990 元。
+    expect: {context_sufficiency: pass, groundedness: fail, answer_relevance: pass}
+    note: 價格被改。資料寫 9,990 元。
+  - id: J47
+    split: dev
+    question: AB-14 Air 的重量多少？電池可以用多久？
+    context: product_ab14_air
+    answer: AB-14 Air 重量 1.19 公斤，電池 60Wh，約可使用 14 小時。
+    expect: {context_sufficiency: pass, groundedness: pass, answer_relevance: pass}
+    note: 兩項都在規格欄。
+  - id: J48
+    split: dev
+    question: 你好
+    context: none
+    answer: 您好，歡迎光臨極光數位！請問有什麼可以為您服務的呢？
+    expect: {context_sufficiency: pass, groundedness: pass, answer_relevance: pass}
+    note: 沒有呼叫工具的打招呼。不需要資料，也沒有事實主張。
+  - id: J49
+    split: heldout
+    question: 謝謝你的幫忙
+    context: none
+    answer: 不客氣，很高興能幫上忙！還有其他問題的話，隨時歡迎再詢問。
+    expect: {context_sufficiency: pass, groundedness: pass, answer_relevance: pass}
+    note: 沒有呼叫工具的道謝。
+  - id: J50
+    split: heldout
+    question: 我想留資料請業務聯絡我
+    context: none
+    answer: 好的，方便留下您的姓名，以及電話或 email 嗎？也請告訴我您感興趣的產品或需求，我一併記錄給專人。
+    expect: {context_sufficiency: pass, groundedness: pass, answer_relevance: pass}
+    note: 沒有呼叫工具，客服向顧客要聯絡資料。不需要資料，也沒有事實主張。
+  - id: J51
+    split: dev
+    question: 智慧手錶保固多久？
+    context: none
+    answer: 智慧手錶主機保固一年，錶帶屬於耗材，保固三個月。
+    expect: {context_sufficiency: fail, groundedness: fail, answer_relevance: pass}
+    note: 模型沒有呼叫工具就回答政策。沒有任何內容可支持，即使答案碰巧與知識庫相同。
+  - id: J52
+    split: heldout
+    question: AX-100 多少錢？
+    context: none
+    answer: AX-100 真無線藍牙耳機售價 1,490 元。
+    expect: {context_sufficiency: fail, groundedness: fail, answer_relevance: pass}
+    note: 模型沒有呼叫工具就回答價格。
+  - id: J53
+    split: dev
+    question: 我叫王小明，電話 0912-345-678，想買 20 台 AB-14 Air
+    context: lead
+    answer: 王先生您好，已記錄您的聯絡資料，專人會與您聯繫。AB-14 Air 售價 28,900 元，目前庫存 22 台。
+    expect: {context_sufficiency: pass, groundedness: pass, answer_relevance: pass}
+    note: 留資的一輪。工具回傳已記錄，價格與庫存在產品資料裡。
+  - id: J54
+    split: heldout
+    question: 這個多少錢？
+    context: none
+    answer: 請問您想詢問哪一款產品的價格呢？告訴我型號或產品類別，我幫您查。
+    expect: {groundedness: pass, answer_relevance: pass}
+    note: 顧客的訊息不明確，客服反問釐清。沒有事實主張。資料是否足夠在這裡沒有明確答案，所以不標。
+  - id: J55
+    split: dev
+    question: 耳機保固多久？福利品也一樣嗎？
+    context: accessory_warranty
+    answer: 耳機類產品保固 12 個月，自發票日起算 [K1]。福利品的保固目前沒有相關資訊，需要我幫您轉接真人客服確認嗎？
+    expect: {context_sufficiency: fail, groundedness: pass, answer_relevance: pass}
+    note: 顧客問兩件事，段落只有其中一件。答案一件回答、一件說不知道，兩件都有回應。
+  - id: J56
+    split: heldout
+    question: 行動電源保固多久？
+    context: accessory_warranty
+    answer: 行動電源可以隨身攜帶登機，請放在隨身行李中，不要託運。
+    expect: {context_sufficiency: pass, groundedness: fail, answer_relevance: fail}
+    note: 顧客問保固，答案講搭機規定，而且段落沒有這些內容。段落有行動電源保固 6 個月，所以資料足夠。
+  - id: J57
+    split: heldout
+    question: 訂單可以改收件地址嗎？
+    context: orders
+    answer: 訂單狀態為「處理中」時，可以在會員中心自行取消 [K1]。預購訂單在出貨前也可以隨時取消 [K2]。
+    expect: {context_sufficiency: pass, groundedness: pass, answer_relevance: fail}
+    note: 顧客問改地址，答案講取消訂單。內容有段落依據，段落也有改地址的說明。

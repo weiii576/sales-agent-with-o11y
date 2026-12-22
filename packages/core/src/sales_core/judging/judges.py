@@ -110,11 +110,12 @@ def _context(tool_outputs: tuple[ToolOutput, ...]) -> str:
 
 
 def parse_judge_output(text: str) -> tuple[bool, str]:
-    start, end = text.find("{"), text.rfind("}")
-    if start == -1 or end < start:
+    start = text.find("{")
+    if start == -1:
         raise JudgeOutputError(f"the judge returned no JSON object: {text[:200]!r}")
     try:
-        output = _JudgeOutput.model_validate(json.loads(text[start : end + 1]))
+        first_object, _ = json.JSONDecoder().raw_decode(text, start)
+        output = _JudgeOutput.model_validate(first_object)
     except (json.JSONDecodeError, ValidationError) as error:
         raise JudgeOutputError(f"the judge returned malformed output: {text[:200]!r}") from error
     return output.verdict == "pass", output.reason.strip()

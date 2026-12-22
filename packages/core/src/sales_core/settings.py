@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     review_queue_name: str = "待審核"
     error_queue_name: str = "執行錯誤"
     review_extends_trace_retention: bool = True
-    judge_model: str = "anthropic/claude-sonnet-5-5"
+    judge_model: str = "Qwen/Qwen4-Max"
     judge_sample_rate: float = Field(default=1.0, ge=0, le=1)
     judge_agreement_threshold: float = Field(default=0.9, ge=0, le=1)
     user_id_salt: SecretStr = SecretStr("local-development")

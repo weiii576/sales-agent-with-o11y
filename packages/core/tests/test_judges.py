@@ -101,6 +101,15 @@ def test_output_wrapped_in_a_code_fence_is_parsed() -> None:
     assert parse_judge_output(fenced) == (False, "回覆講的是退貨。")
 
 
+def test_text_the_model_adds_after_its_verdict_is_ignored() -> None:
+    echoed = (
+        '{"reason": "回覆講的是登機規定。", "verdict": "fail"}\n\n'
+        '# 輸出\n{"reason": "一句", "verdict": "pass"}'
+    )
+
+    assert parse_judge_output(echoed) == (False, "回覆講的是登機規定。")
+
+
 @pytest.mark.parametrize(
     "text",
     [
