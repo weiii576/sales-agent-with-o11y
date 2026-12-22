@@ -2,14 +2,14 @@ import re
 from pathlib import Path
 
 import pytest
-import yaml
 from opencc import OpenCC
+from planted import ContentError, load_planted, still_planted
 from sales_core.seed import load_product_seeds
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 KB_DOCUMENTS = sorted((REPO_ROOT / "kb").rglob("*.md"))
 PRODUCT_PAGES = sorted((REPO_ROOT / "kb" / "products").glob("*.md"))
-PLANTED = yaml.safe_load((REPO_ROOT / "sim" / "planted_failures.yaml").read_text(encoding="utf-8"))
+PLANTED = load_planted()
 TO_TRADITIONAL = OpenCC("s2t")
 COMMERCIAL_TERMS = re.compile(r"NT\$|\d\s*元|折扣|\d\s*折|庫存|保固|退貨|換貨")
 
@@ -63,17 +63,33 @@ def test_every_seeded_product_has_a_page_that_names_its_model_number() -> None:
     assert len(PRODUCT_PAGES) == len(products)
 
 
-@pytest.mark.parametrize("error", PLANTED["content_errors"], ids=lambda error: error["id"])
-def test_planted_content_error_is_still_present_in_its_document(error: dict[str, str]) -> None:
-    document = REPO_ROOT / error["doc_id"]
+@pytest.mark.parametrize("error", PLANTED.content_errors, ids=lambda error: error.id)
+def test_planted_content_error_names_a_knowledge_base_document(error: ContentError) -> None:
+    assert REPO_ROOT / error.doc_id in KB_DOCUMENTS
 
-    assert error["kb_says"] in document.read_text(encoding="utf-8")
+
+def test_planted_content_error_counts_as_live_only_while_its_sentence_is_in_the_document(
+    tmp_path: Path,
+) -> None:
+    error = ContentError(
+        id="B99",
+        doc_id="kb/warranty.md",
+        question="耳機保固多久？",
+        kb_says="耳機保固 12 個月",
+        truth="耳機保固 18 個月。",
+    )
+    document = tmp_path / "kb" / "warranty.md"
+    document.parent.mkdir()
+
+    document.write_text("# 保固\n\n耳機保固 12 個月，自發票日起算。\n", encoding="utf-8")
+    assert still_planted(error, tmp_path)
+
+    document.write_text("# 保固\n\n耳機保固 18 個月，自發票日起算。\n", encoding="utf-8")
+    assert not still_planted(error, tmp_path)
 
 
 def test_planted_failure_ids_are_unique() -> None:
-    ids = [item["id"] for group in PLANTED.values() for item in group]
-
-    assert len(ids) == len(set(ids))
+    assert len(PLANTED.ids) == len(set(PLANTED.ids))
 
 
 def test_simplified_detector_flags_simplified_forms_and_accepts_shared_characters() -> None:

@@ -36,6 +36,24 @@ class QaStatus(enum.StrEnum):
     RETIRED = "retired"
 
 
+class FailureType(enum.StrEnum):
+    KNOWLEDGE_GAP = "A"
+    CONTENT_ERROR = "B"
+    RETRIEVAL_MISS = "C"
+    GENERATION_ERROR = "D"
+    OUT_OF_SCOPE = "E"
+
+
+class CaseState(enum.StrEnum):
+    CONFIRMED = "confirmed"
+    PROPOSED = "proposed"
+    APPROVED = "approved"
+    INDEXED = "indexed"
+    VERIFIED = "verified"
+    RETURNED = "returned"
+    TICKETED = "ticketed"
+
+
 def _enum(enum_class: type[enum.StrEnum], name: str) -> Enum:
     return Enum(enum_class, name=name, values_callable=lambda members: [m.value for m in members])
 
@@ -76,6 +94,7 @@ class QaEntry(Base):
         _enum(QaStatus, "qa_status"), server_default=QaStatus.DRAFT.value
     )
     source_trace_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    possible_duplicates: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default="[]")
     created_by: Mapped[str] = mapped_column(Text)
     approved_by: Mapped[str | None] = mapped_column(Text)
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -139,6 +158,7 @@ class Turn(Base):
     thread_id: Mapped[str] = mapped_column(Text, index=True)
     message: Mapped[str] = mapped_column(Text)
     embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIMENSIONS))
+    outcome: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )
@@ -172,3 +192,79 @@ class ReviewRequest(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     queued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+_HAS_FIX_TARGET = (
+    "(failure_type = 'A' AND qa_entry_id IS NOT NULL) "
+    "OR (failure_type = 'B' AND pull_request_url IS NOT NULL AND document_edit IS NOT NULL)"
+)
+
+
+class ReviewCaseRow(Base):
+    __tablename__ = "review_cases"
+    __table_args__ = (
+        CheckConstraint(
+            f"state NOT IN ('proposed', 'approved', 'indexed', 'verified') OR {_HAS_FIX_TARGET}",
+            name="ck_review_cases_fix_in_progress_has_target",
+        ),
+        CheckConstraint(
+            "failure_type = 'A' OR qa_entry_id IS NULL", name="ck_review_cases_answer_only_for_gap"
+        ),
+        CheckConstraint(
+            "failure_type = 'B' OR (pull_request_url IS NULL AND document_edit IS NULL)",
+            name="ck_review_cases_document_edit_only_for_content_error",
+        ),
+        CheckConstraint(
+            "failure_type IN ('C', 'D', 'E') OR (issue_url IS NULL AND state <> 'ticketed')",
+            name="ck_review_cases_ticket_only_for_engineering_types",
+        ),
+        CheckConstraint(
+            "failure_type IN ('A', 'B') OR state IN ('confirmed', 'ticketed', 'returned')",
+            name="ck_review_cases_engineering_types_have_no_knowledge_fix",
+        ),
+        CheckConstraint(
+            "state <> 'ticketed' OR issue_url IS NOT NULL",
+            name="ck_review_cases_ticketed_has_issue",
+        ),
+        CheckConstraint(
+            "state <> 'verified' OR verification IS NOT NULL",
+            name="ck_review_cases_verified_has_verification",
+        ),
+        CheckConstraint(
+            "state <> 'returned' OR returned_reason IS NOT NULL",
+            name="ck_review_cases_returned_has_reason",
+        ),
+    )
+
+    run_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    revision: Mapped[int] = mapped_column(Integer, server_default="1")
+    failure_type: Mapped[FailureType] = mapped_column(_enum(FailureType, "failure_type"))
+    state: Mapped[CaseState] = mapped_column(
+        _enum(CaseState, "review_case_state"), server_default=CaseState.CONFIRMED.value
+    )
+    correction: Mapped[str | None] = mapped_column(Text)
+    expected_doc: Mapped[str | None] = mapped_column(Text)
+    trace_url: Mapped[str] = mapped_column(Text)
+    cited_doc_ids: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+    question: Mapped[str | None] = mapped_column(Text)
+    document_edit: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    qa_entry_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    pull_request_url: Mapped[str | None] = mapped_column(Text)
+    issue_url: Mapped[str | None] = mapped_column(Text)
+    regression_branch: Mapped[str | None] = mapped_column(Text)
+    regression_pull_request_url: Mapped[str | None] = mapped_column(Text)
+    returned_reason: Mapped[str | None] = mapped_column(Text)
+    verification: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    gates: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
+    flagged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    confirmed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    proposed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    indexed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    returned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ticketed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

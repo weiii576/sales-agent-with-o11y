@@ -78,7 +78,7 @@ def _apply(fake: FakeLangSmith) -> list[Change]:
 def test_first_run_creates_the_feedback_keys_and_the_queue() -> None:
     fake = FakeLangSmith()
 
-    assert _apply(fake) == [Change.CREATED] * 5
+    assert _apply(fake) == [Change.CREATED] * 6
     [queue] = fake.queues.values()
     assert queue.name == "待審核"
     assert queue.rubric_instructions == REVIEW_INSTRUCTIONS
@@ -89,7 +89,7 @@ def test_second_run_changes_nothing() -> None:
     _apply(fake)
     fake.writes.clear()
 
-    assert _apply(fake) == [Change.UNCHANGED] * 5
+    assert _apply(fake) == [Change.UNCHANGED] * 6
     assert fake.writes == []
     assert len(fake.queues) == 1
 

@@ -1,6 +1,9 @@
 import json
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from langchain_core.callbacks import CallbackManagerForLLMRun
@@ -13,6 +16,8 @@ from pydantic import Field
 from sales_core.db.models import EMBEDDING_DIMENSIONS
 from sales_core.detection.task import JudgeTask
 from sales_core.feedback.signals import ReviewFlag, Signal, SignalKey
+from sales_core.fixes.forge import Issue, PullRequest, PullRequestState
+from sales_core.fixes.reviews import FixStatus, ReviewBatch
 from sales_core.judging.judges import JUDGES, Completion
 
 
@@ -176,3 +181,130 @@ class ScriptedChatModel(BaseChatModel):
                     ],
                 )
             )
+
+
+class ScriptedJsonModel:
+    name = "scripted-json-model"
+
+    def __init__(self, replies: Mapping[str, str | list[str]]) -> None:
+        self._replies = {
+            system_prompt: [reply] if isinstance(reply, str) else list(reply)
+            for system_prompt, reply in replies.items()
+        }
+        self.user_prompts: dict[str, list[str]] = {}
+
+    def complete(self, system_prompt: str, user_prompt: str) -> Completion:
+        self.user_prompts.setdefault(system_prompt, []).append(user_prompt)
+        replies = self._replies.get(system_prompt)
+        if not replies:
+            raise AssertionError("the model was asked something the script does not answer")
+        return Completion(text=replies.pop(0) if len(replies) > 1 else replies[0], cost_usd=0.0)
+
+    def calls(self, system_prompt: str) -> int:
+        return len(self.user_prompts.get(system_prompt, []))
+
+
+@dataclass
+class OpenedPullRequest:
+    branch: str
+    title: str
+    body: str
+    files: dict[str, str]
+    state: PullRequestState = PullRequestState.OPEN
+    merged_at: datetime | None = None
+
+    @property
+    def url(self) -> str:
+        return f"https://forge.test/pull/{self.branch}"
+
+
+@dataclass
+class OpenedIssue:
+    title: str
+    body: str
+    number: int
+
+    @property
+    def url(self) -> str:
+        return f"https://forge.test/issues/{self.number}"
+
+
+@dataclass
+class LocalForge:
+    root: Path
+    pull_requests: dict[str, OpenedPullRequest] = field(default_factory=dict)
+    issues: list[OpenedIssue] = field(default_factory=list)
+    unreachable: bool = False
+
+    def read_file(self, path: str) -> str | None:
+        self._reach()
+        target = self.root / path
+        return target.read_text(encoding="utf-8") if target.is_file() else None
+
+    def pull_request_for(self, branch: str) -> PullRequest | None:
+        self._reach()
+        opened = self.pull_requests.get(branch)
+        return None if opened is None else PullRequest(opened.url, opened.state, opened.merged_at)
+
+    def open_pull_request(
+        self, branch: str, title: str, body: str, files: Mapping[str, str]
+    ) -> PullRequest:
+        self._reach()
+        if branch in self.pull_requests:
+            raise AssertionError(f"a second pull request was opened for {branch}")
+        opened = OpenedPullRequest(branch, title, body, dict(files))
+        self.pull_requests[branch] = opened
+        return PullRequest(opened.url, opened.state)
+
+    def issue_for(self, marker: str) -> Issue | None:
+        self._reach()
+        return next((Issue(issue.url) for issue in self.issues if marker in issue.body), None)
+
+    def open_issue(self, title: str, body: str) -> Issue:
+        self._reach()
+        opened = OpenedIssue(title, body, len(self.issues) + 1)
+        self.issues.append(opened)
+        return Issue(opened.url)
+
+    def merge(self, branch: str) -> None:
+        opened = self.pull_requests[branch]
+        for path, content in opened.files.items():
+            target = self.root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+        opened.state = PullRequestState.MERGED
+        opened.merged_at = datetime.now(UTC)
+
+    def close(self, branch: str) -> None:
+        self.pull_requests[branch].state = PullRequestState.CLOSED
+
+    def _reach(self) -> None:
+        if self.unreachable:
+            raise ConnectionError("the forge is unreachable")
+
+
+@dataclass
+class ScriptedReviews:
+    batch: ReviewBatch = field(default_factory=lambda: ReviewBatch((), ()))
+    reported: list[tuple[uuid.UUID, int, FixStatus, str | None]] = field(default_factory=list)
+    report_failures: int = 0
+    unreachable: bool = False
+
+    def reviews(self) -> ReviewBatch:
+        if self.unreachable:
+            raise ConnectionError("LangSmith is unreachable")
+        return self.batch
+
+    def trace_url(self, run_id: uuid.UUID) -> str:
+        return f"https://langsmith.test/trace/{run_id}"
+
+    def report(
+        self, run_id: uuid.UUID, revision: int, status: FixStatus, detail: str | None
+    ) -> None:
+        if self.report_failures > 0:
+            self.report_failures -= 1
+            raise ConnectionError("LangSmith is unreachable")
+        self.reported.append((run_id, revision, status, detail))
+
+    def statuses(self, run_id: uuid.UUID) -> list[FixStatus]:
+        return [status for reported, _, status, _ in self.reported if reported == run_id]

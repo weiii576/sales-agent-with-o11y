@@ -38,6 +38,9 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 "packages/core/src/sales_core/agent/prompt.py" = ["E501"]
 "packages/core/src/sales_core/judging/prompts.py" = ["E501"]
 "packages/core/src/sales_core/feedback/review_setup.py" = ["E501"]
+"packages/core/src/sales_core/fixes/drafting.py" = ["E501"]
+"packages/core/src/sales_core/fixes/proposals.py" = ["E501"]
+"packages/core/src/sales_core/judging/correctness.py" = ["E501"]
 
 [tool.mypy]
 strict = true

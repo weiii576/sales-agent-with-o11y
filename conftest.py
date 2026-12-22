@@ -64,7 +64,7 @@ def clean_database(clean_index: Engine) -> Iterator[Engine]:
             connection.execute(
                 text(
                     "truncate products, leads, turns, judge_verdicts, held_judge_tasks, "
-                    "review_requests, procrastinate.procrastinate_jobs cascade"
+                    "review_requests, review_cases, procrastinate.procrastinate_jobs cascade"
                 )
             )
 
