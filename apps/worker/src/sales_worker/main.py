@@ -83,6 +83,8 @@ async def run_worker(app: procrastinate.App) -> None:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    logging.getLogger("procrastinate").setLevel(logging.WARNING)
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     settings = Settings()
     app = make_job_app(settings)
     with production_detection(settings) as (detection, flush):
