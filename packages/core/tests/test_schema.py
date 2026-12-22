@@ -44,8 +44,15 @@ def test_migrations_can_be_rolled_back_and_reapplied(
             text("select count(*) from information_schema.tables where table_schema = 'public'")
         ).scalar_one()
         index_state_rows = connection.execute(text("select count(*) from index_state")).scalar_one()
-    assert tables == 7
+        job_tables = connection.execute(
+            text(
+                "select count(*) from information_schema.tables "
+                "where table_schema = 'procrastinate'"
+            )
+        ).scalar_one()
+    assert tables == 10
     assert index_state_rows == 1
+    assert job_tables == 4
 
 
 def test_approved_qa_entry_requires_an_approver(connection: Connection) -> None:

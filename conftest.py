@@ -61,7 +61,12 @@ def tracing_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
 def clean_database(clean_index: Engine) -> Iterator[Engine]:
     def reset() -> None:
         with clean_index.begin() as connection:
-            connection.execute(text("truncate products, leads, turns"))
+            connection.execute(
+                text(
+                    "truncate products, leads, turns, judge_verdicts, held_judge_tasks, "
+                    "review_requests, procrastinate.procrastinate_jobs cascade"
+                )
+            )
 
     reset()
     yield clean_index

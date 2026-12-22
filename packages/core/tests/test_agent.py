@@ -5,7 +5,7 @@ import uuid
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
-from sales_core.agent.outcome import ToolName, TurnOutcome
+from sales_core.agent.outcome import ToolName, TurnOutcome, turn_outcome
 from sales_core.agent.prompt import prompt_version
 from sales_core.agent.runner import (
     Agent,
@@ -431,3 +431,28 @@ def test_live_model_looks_up_a_price_and_answers_in_traditional_chinese(
     assert "3,290" in outcome.answer or "3290" in outcome.answer
     assert outcome.abstained is False
     assert sum("一" <= character <= "鿿" for character in outcome.answer) >= 4
+
+
+def test_a_follow_up_turn_carries_what_earlier_turns_asked_and_retrieved() -> None:
+    first_call = {"id": "call-1", "name": "lookup_product", "args": {"category": "耳機"}}
+    messages = [
+        HumanMessage("有沒有四千元以內的耳機？"),
+        AIMessage("", tool_calls=[first_call]),
+        ToolMessage("AX-50 990 元", tool_call_id="call-1", name="lookup_product"),
+        AIMessage("有 AX-50。"),
+        HumanMessage("介紹 AX-50"),
+        AIMessage("AX-50 售價 990 元。"),
+    ]
+
+    outcome = turn_outcome(messages, abstained=False)
+
+    assert outcome.tool_outputs == ()
+    assert outcome.earlier_questions == ("有沒有四千元以內的耳機？",)
+    assert [output.content for output in outcome.earlier_tool_outputs] == ["AX-50 990 元"]
+
+
+def test_the_first_turn_of_a_conversation_has_no_earlier_context() -> None:
+    outcome = turn_outcome([HumanMessage("你好"), AIMessage("您好。")], abstained=False)
+
+    assert outcome.earlier_questions == ()
+    assert outcome.earlier_tool_outputs == ()

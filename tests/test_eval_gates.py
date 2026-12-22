@@ -49,6 +49,7 @@ def _outcome(
         abstained=abstained,
         tools_called=tools_called,
         searches=(),
+        tool_outputs=(),
     )
 
 
