@@ -1,0 +1,40 @@
+name: infra
+
+on:
+  pull_request:
+    paths:
+      - infra/**
+      - Dockerfile
+      - apps/web/Dockerfile
+      - .dockerignore
+      - uv.lock
+      - apps/web/pnpm-lock.yaml
+      - Makefile
+      - .github/workflows/infra.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infra-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.15.5
+          terraform_wrapper: false
+      - uses: astral-sh/setup-uv@v5
+      - run: make infra-check
+      - run: make infra-security
+
+  images:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - run: make docker-lint
+      - run: make images
