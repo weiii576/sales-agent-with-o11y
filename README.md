@@ -160,3 +160,14 @@ GitHub 的 OAuth App 只能填一個 callback URL，所以本機和正式環境�
 ### 後台的資料格式
 
 `contracts/admin/` 放的是 API 後台路徑實際回傳的 JSON，由 `apps/api/tests/test_admin_api.py` 產生。前端測試用 `apps/web/lib/admin/schema.ts` 的 zod schema 解析同一批檔案。任何一邊改了欄位而另一邊沒改，測試會失敗。刻意改了格式之後，執行 `make admin-fixtures` 重新產生，再一起 commit。
+
+## 部署到 AWS
+
+`make images` 建出 web、api、worker 三個 container image。`infra/` 用 Terraform 把它們放上 ECS Fargate，前面是 Application Load Balancer，資料庫是 RDS PostgreSQL。
+
+```
+make aws-up
+make aws-down
+```
+
+`make aws-down` 會先把資料庫 dump 到 S3 再拆掉環境，`make aws-up` 會還原它。第一次部署的完整步驟、設計決定、費用估計都在 [`infra/README.md`](infra/README.md)。

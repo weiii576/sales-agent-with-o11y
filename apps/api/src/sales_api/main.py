@@ -22,6 +22,7 @@ from sales_core.feedback.signals import (
     write_signals,
 )
 from sales_core.settings import Settings
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from sales_api.admin import create_admin_router
 from sales_api.background import BackgroundJobs
@@ -57,6 +58,8 @@ def create_app(
             await jobs.drain()
 
     app = FastAPI(title="sales-agent", lifespan=lifespan)
+    if resolved.trusted_proxies:
+        app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=resolved.trusted_proxies)
     app.include_router(create_admin_router(resolved))
 
     def get_services(request: Request) -> Services:

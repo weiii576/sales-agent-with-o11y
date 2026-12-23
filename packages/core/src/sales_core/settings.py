@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     rephrase_similarity_threshold: float = Field(default=0.87, ge=0, le=1)
     chat_requests_per_minute: int = Field(default=20, ge=1)
     admin_service_token: SecretStr | None = Field(default=None, min_length=32)
+    trusted_proxies: str = ""
 
     @field_validator(
         "deepinfra_api_key",
