@@ -112,12 +112,40 @@ make loop
 ### 本機第一次設定
 
 ```
-make admin-env LOGIN=<你的 GitHub 帳號>
+make admin-env
 ```
 
-這個指令做兩件事：在 `.env` 補上 `ADMIN_SERVICE_TOKEN`，並建立 `apps/web/.env.local`。兩個檔案都不會進 git。做完之後重新啟動 `make api` 與 `make web`，再開 `http://localhost:3000/admin`。
+這個指令用 `gh` 查你的 GitHub 帳號名稱與數字 id，然後做三件事：
 
-還沒有建立 GitHub OAuth App 時，登入頁會出現「開發用登入」的按鈕，按下去就以 `ADMIN_DEV_LOGIN` 寫的帳號登入，畫面右上角會一直標示這是開發用登入。這個按鈕只在 `make web`（`next dev`）出現。`next build` 加 `next start` 的正式版一律忽略 `ADMIN_DEV_LOGIN`，在開發模式簽出的登入狀態拿到正式版也無效。
+- 在 `.env` 補上 `ADMIN_SERVICE_TOKEN`。這是網頁呼叫 API 後台路徑用的憑證。
+- 在 `apps/web/.env.local` 寫入同一個 `ADMIN_SERVICE_TOKEN`、新產生的 `AUTH_SECRET`、允許名單 `ADMIN_GITHUB_USERS`、開發用登入的帳號 `ADMIN_DEV_LOGIN`。
+- 把舊的 `ADMIN_GITHUB_LOGINS` 那一行刪掉。
+
+它不會印出任何金鑰。已經有值的項目不會被覆蓋，所以可以重複執行。兩個檔案都不會進 git。要替別人產生名單項目時用 `make admin-env LOGIN=<對方的帳號>`。
+
+做完之後重新啟動 `make api` 與 `make web`，再開 `http://localhost:3000/admin`。
+
+還沒有建立 GitHub OAuth App 時，登入頁會出現「開發用登入」的按鈕，按下去就以 `ADMIN_DEV_LOGIN` 寫的帳號登入，畫面右上角會一直標示這是開發用登入。
+
+開發用登入有三個條件，少一個就不存在：
+
+- 只在 `make web`（`next dev`）出現。`next build` 的產物在 build 當下就把這個功能關掉了，執行時不管 `NODE_ENV` 設成什麼都打不開。
+- `ADMIN_DEV_LOGIN` 的帳號要在 `ADMIN_GITHUB_USERS` 裡。
+- 允許名單的格式要正確。
+
+### 允許名單
+
+`ADMIN_GITHUB_USERS` 的每一項是 `帳號:數字id`，多人用逗號分隔。例如 `octocat:583231`。
+
+登入時，GitHub 回報的帳號名稱與數字 id 兩個都要和名單裡的同一項相符。只比對名稱不夠：GitHub 帳號可以改名，改掉之後別人可以註冊同一個名稱。數字 id 不會變。
+
+查自己的那一項：
+
+```
+gh api user --jq '"\(.login):\(.id)"'
+```
+
+名單只要有一項格式不對，整份名單就作廢，後台對所有人關閉，登入頁會說是第幾項寫錯。這是故意的：寫錯時寧可沒有人進得去，也不要悄悄略過那一項。舊的 `ADMIN_GITHUB_LOGINS` 已經不讀了，還留著的話也會讓後台關閉，提醒你改掉。
 
 ### 環境變數
 
@@ -125,26 +153,36 @@ make admin-env LOGIN=<你的 GitHub 帳號>
 | --- | --- | --- |
 | `ADMIN_SERVICE_TOKEN` | API 與網頁兩邊，值要相同，至少 32 個字元 | 網頁的伺服器端呼叫 API 的後台路徑時帶的憑證。API 沒設定時，後台路徑一律回 503 |
 | `AUTH_SECRET` | 網頁 | 簽登入 cookie 用的金鑰。用 `openssl rand -hex 32` 產生 |
-| `ADMIN_GITHUB_LOGINS` | 網頁 | 允許進後台的 GitHub 帳號，用逗號分隔。留空就沒有人進得去 |
+| `ADMIN_GITHUB_USERS` | 網頁 | 允許進後台的人，格式見上一節。留空就沒有人進得去 |
 | `AUTH_GITHUB_ID`、`AUTH_GITHUB_SECRET` | 網頁 | GitHub OAuth App 的 client ID 與 client secret |
-| `AUTH_URL` | 網頁，只有正式環境需要 | 網站對外的網址，例如 `https://sales.example.com` |
+| `AUTH_URL` | 網頁，只有正式環境需要 | 網站對外的網址，`https://sales.weiii576.com` |
 | `ADMIN_DEV_LOGIN` | 網頁，只在本機 | 開發用登入的帳號 |
 | `API_ORIGIN` | 網頁 | API 的位址，預設 `http://localhost:8000` |
+| `LANGSMITH_ENDPOINT` | 網頁，和 API 用同一個值 | 用來判斷哪個網域是 LangSmith。預設 `https://aws.api.smith.langchain.com` |
 
 本機的網頁變數放在 `apps/web/.env.local`，API 的放在專案根目錄的 `.env`。`apps/web/.env.example` 列出網頁用到的每一個變數。
 
+在 AWS 上這些值的來源寫在 [`infra/README.md`](infra/README.md)。`AUTH_SECRET` 與 `ADMIN_SERVICE_TOKEN` 由 Terraform 產生，其餘三個登入設定用 `make aws-secret-set` 寫入。
+
 ### 建立 GitHub OAuth App
 
-GitHub 的 OAuth App 只能填一個 callback URL，所以本機和正式環境各建一個。
+GitHub 的 OAuth App 只能填一個 callback URL，所以要建兩個 App：本機一個，正式環境一個。
+
+| | 本機的 App | 正式環境的 App |
+| --- | --- | --- |
+| Homepage URL | `http://localhost:3000` | `https://sales.weiii576.com` |
+| Authorization callback URL | `http://localhost:3000/admin/auth/callback/github` | `https://sales.weiii576.com/admin/auth/callback/github` |
+| client ID 與 secret 放哪裡 | `apps/web/.env.local` 的 `AUTH_GITHUB_ID`、`AUTH_GITHUB_SECRET` | `make aws-secret-set NAME=AUTH_GITHUB_ID` 與 `NAME=AUTH_GITHUB_SECRET` |
+
+兩個 App 的步驟相同：
 
 1. 到 GitHub 的 Settings → Developer settings → OAuth Apps，按 New OAuth App。
-2. Homepage URL 填網站的網址。本機是 `http://localhost:3000`，正式環境是網站的 `https://` 網址。
-3. Authorization callback URL 填網站網址加上 `/admin/auth/callback/github`。本機是 `http://localhost:3000/admin/auth/callback/github`。
-4. 不要勾 Enable Device Flow，按 Register application。
-5. 在 App 的頁面按 Generate a new client secret。這個值只會顯示一次。
-6. 把 Client ID 填進 `AUTH_GITHUB_ID`，client secret 填進 `AUTH_GITHUB_SECRET`。本機寫在 `apps/web/.env.local`，正式環境放進密鑰管理服務再注入網頁的容器。
-7. 確認 `ADMIN_GITHUB_LOGINS` 有你的帳號。正式環境另外設定 `AUTH_URL`。
-8. 重新啟動網頁，登入頁會出現「用 GitHub 登入」。本機可以把 `ADMIN_DEV_LOGIN` 那一行刪掉。
+2. 照上表填 Homepage URL 與 Authorization callback URL。callback URL 要一字不差。
+3. 不要勾 Enable Device Flow，按 Register application。
+4. 在 App 的頁面按 Generate a new client secret。這個值只會顯示一次。
+5. 把 Client ID 與 client secret 放到上表寫的地方。
+6. 確認 `ADMIN_GITHUB_USERS` 有你的那一項。
+7. 重新啟動網頁，登入頁會出現「用 GitHub 登入」。本機可以把 `ADMIN_DEV_LOGIN` 那一行刪掉。
 
 登入只讀取 GitHub 帳號的基本資料，用來比對允許名單。不需要任何 repo 權限。
 
@@ -152,10 +190,12 @@ GitHub 的 OAuth App 只能填一個 callback URL，所以本機和正式環境�
 
 - 瀏覽器只連網頁自己的網域。`/admin` 底下每個請求都先檢查登入狀態與允許名單，沒通過就導向登入頁，改資料的請求直接回 401 或 403。
 - 後台的資料由 Next.js 的伺服器端向 API 拿。API 的後台路徑全部在 `/internal/admin/` 底下，要帶 `ADMIN_SERVICE_TOKEN` 才會回應。瀏覽器拿不到這個憑證，也不會直接呼叫這些路徑。
-- 對外的負載平衡器只該把 `/api/chat`、`/api/feedback`、`/api/escalate` 轉給 API。`/internal/` 開頭的路徑不要對外開放。
+- API 另外拒絕任何經過 proxy 的後台請求。請求只要帶有 `X-Forwarded-For` 這類 proxy 會加的 header，就回 404，不看 token。load balancer 轉送的請求一定帶著這些 header，外面的人拿不掉。Next.js 的伺服器端是直接連 API，不帶這些 header。
+- 對外的 load balancer 只把 `/api/chat`、`/api/feedback`、`/api/escalate` 轉給 API，`/internal/` 開頭的路徑由它自己回 404。
 - 登入用的路徑在 `/admin/auth/` 底下，不在 `/api/` 底下，所以把 `/api/*` 轉給 API 的規則不會攔走它。
 - 核准與下架走 Next.js 的 server action，只接受 POST，並且會比對請求的來源網域。登入 cookie 是 `SameSite=Lax`。
 - API 回給後台的文字會先遮蔽電話與 email。
+- 後台只把 `https://` 開頭、而且網域是 `github.com` 或 LangSmith 的網址做成連結。其他的一律當成純文字顯示。
 
 ### 後台的資料格式
 

@@ -11,7 +11,7 @@
 - 放 Terraform state 的 S3 bucket。有版本、有加密、不公開。鎖定用 S3 原生的 lockfile。
 - 放資料庫 dump 的 S3 bucket。設定相同。
 - 三個 ECR repository：`sales-agent/web`、`sales-agent/api`、`sales-agent/worker`。
-- 四個金鑰的容器，在 SSM Parameter Store，型別是 SecureString。Terraform 只建容器，值由你寫入。
+- 七個參數的容器，在 SSM Parameter Store，型別是 SecureString。四個是後端的金鑰，三個是後台登入的設定。Terraform 只建容器，值由你寫入。
 - `sales.weiii576.com` 的 ACM 憑證，以及驗證用的 DNS 紀錄。
 - GitHub OIDC provider 與一個 deploy role，只有這個 repo 的 `main` 分支能用。
 - 四個 CloudWatch log group，保留 14 天。
@@ -25,7 +25,7 @@
 - 一個 ECS Fargate cluster，三個 service：`web`、`api`、`worker`，都在 private subnet。
 - 一台 RDS PostgreSQL 17，在 private subnet，不對外。
 - 五個 security group 與它們之間的規則。
-- 資料庫密碼與 `DATABASE_URL` 兩個 SSM 參數。
+- 四個 Terraform 自己產生值的 SSM 參數：資料庫密碼、`DATABASE_URL`、`AUTH_SECRET`、`ADMIN_SERVICE_TOKEN`。
 - 一次性工作用的三個 task definition：`ops`、`db-dump`、`db-restore`。
 
 `weiii576.com` 的 hosted zone 是註冊網域時自動建的。兩個 stack 都只讀它，不管理它。拆掉任何一個 stack 都不會動到它。
@@ -65,17 +65,38 @@ make aws-bootstrap-migrate-state
 
 之後要改 bootstrap，用 `make aws-bootstrap-plan` 與 `make aws-bootstrap-apply`。
 
-### 2. 寫入金鑰
+### 2. 建立正式環境的 GitHub OAuth App
+
+後台用 GitHub 登入。GitHub 的 OAuth App 只能填一個 callback URL，所以本機和正式環境各要一個 App。本機那個的步驟在根目錄 README 的「後台」一節。這裡建正式環境的。
+
+1. 到 GitHub 的 Settings → Developer settings → OAuth Apps，按 New OAuth App。
+2. Homepage URL 填 `https://sales.weiii576.com`。
+3. Authorization callback URL 填 `https://sales.weiii576.com/admin/auth/callback/github`。要一字不差。
+4. 不要勾 Enable Device Flow，按 Register application。
+5. 按 Generate a new client secret。這個值只會顯示一次，下一步就要用。
+
+| | 本機的 App | 正式環境的 App |
+| --- | --- | --- |
+| Homepage URL | `http://localhost:3000` | `https://sales.weiii576.com` |
+| Authorization callback URL | `http://localhost:3000/admin/auth/callback/github` | `https://sales.weiii576.com/admin/auth/callback/github` |
+| client ID 與 secret 放哪裡 | `apps/web/.env.local` | 下一步的 SSM 參數 |
+
+### 3. 寫入金鑰與登入設定
 
 ```
 make aws-secret-set NAME=DEEPINFRA_API_KEY
 make aws-secret-set NAME=LANGSMITH_API_KEY
 make aws-secret-set NAME=GITHUB_TOKEN
 openssl rand -hex 32 | make aws-secret-set NAME=USER_ID_SALT
+make aws-secret-set NAME=AUTH_GITHUB_ID
+make aws-secret-set NAME=AUTH_GITHUB_SECRET
+gh api user --jq '"\(.login):\(.id)"' | make aws-secret-set NAME=ADMIN_GITHUB_USERS
 make aws-secrets-status
 ```
 
-前三個指令會請你貼上值，輸入時不顯示。值不會進 shell 的歷史紀錄，也不會進 Terraform state。
+`make aws-secret-set` 把一個值寫進 SSM 參數。沒有用 `|` 接值的那幾行會請你貼上值，輸入時不顯示。值不會進 shell 的歷史紀錄，也不會進 Terraform state。
+
+`gh api user` 那一行向 GitHub 查你自己的帳號名稱與數字 id，組成 `帳號:id` 再寫進去。
 
 | 名稱 | 放什麼 | 誰會讀到 |
 | --- | --- | --- |
@@ -83,12 +104,24 @@ make aws-secrets-status
 | `LANGSMITH_API_KEY` | LangSmith 的 service key | api、worker、ops |
 | `GITHUB_TOKEN` | fine-grained PAT，只限這個 repo。需要 contents、pull requests、issues 的讀寫 | worker、ops |
 | `USER_ID_SALT` | 隨機字串，用來把訪客位址雜湊成 `user_id` | api、ops |
+| `AUTH_GITHUB_ID` | 正式環境那個 OAuth App 的 Client ID | web |
+| `AUTH_GITHUB_SECRET` | 同一個 App 的 client secret | web |
+| `ADMIN_GITHUB_USERS` | 可以進後台的人，格式是 `帳號:數字id`，多人用逗號分隔 | web |
 
 `make aws-secrets-status` 列出每個參數的版本。版本是 1 代表還是佔位的值 `unset`，還沒寫入。
 
-`web` 拿不到任何金鑰。
+`ADMIN_GITHUB_USERS` 還是 `unset` 或格式寫錯時，後台對所有人關閉，登入頁會說是哪一項寫錯。之後要改名單，重新寫入這個參數，再跑 `make aws-redeploy`。
 
-### 3. 建 image 並推上 ECR
+另外兩個值不用你寫。`make aws-up` 建 `app` 時 Terraform 會自己產生：
+
+| 名稱 | 用途 | 誰會讀到 |
+| --- | --- | --- |
+| `AUTH_SECRET` | 簽登入 cookie 的金鑰 | web |
+| `ADMIN_SERVICE_TOKEN` | web 的伺服器端呼叫 api 後台路徑時帶的憑證 | web、api |
+
+`web` 只拿得到上面標了 web 的五個值。模型、LangSmith、開 PR 用的金鑰與資料庫連線它都拿不到。
+
+### 4. 建 image 並推上 ECR
 
 ```
 make aws-push
@@ -96,7 +129,7 @@ make aws-push
 
 它建三個 `linux/arm64` 的 image，各推兩個 tag：目前的 git commit 與 `live`。service 一律跑 `live`。
 
-### 4. 建 app
+### 5. 建 app
 
 ```
 make aws-up
@@ -114,20 +147,22 @@ make aws-up
 
 RDS 大約要 5 到 10 分鐘才建好。整個流程會問你兩次 `yes`。
 
-### 5. 設定 LangSmith（只要一次）
+### 6. 設定 LangSmith（只要一次）
 
 ```
 make aws-langsmith-setup
 ```
 
-### 6. 確認
+### 7. 確認
 
 ```
 make aws-smoke
 make aws-logs PROCESS=api
 ```
 
-`aws-smoke` 會印出四個結果：聊天頁是 200、HTTP 是 301、`/healthz` 從外面是 404、`/api/chat` 會串流回一段回答。
+`aws-smoke` 會印出六個結果：聊天頁是 200、HTTP 是 301、`/healthz` 從外面是 404、`/internal/admin/overview` 從外面是 404、沒登入開 `/admin` 是 307（轉到登入頁）、`/api/chat` 會串流回一段回答。
+
+最後用瀏覽器開 `https://sales.weiii576.com/admin`，按「用 GitHub 登入」。這一步沒辦法自動檢查。
 
 ## 關掉與再開
 
@@ -180,6 +215,7 @@ dump 固定寫到同一個 key。bucket 有版本，舊的 dump 保留 5 份，�
 | `make infra-check` | 不用 | `terraform fmt -check` 與兩個 stack 的 `terraform validate` |
 | `make infra-security` | 不用 | checkov 靜態安全檢查 |
 | `make docker-lint` | 不用 | hadolint 檢查兩個 Dockerfile |
+| `make images-env-check` | 不用 | 確認 `.env` 類的檔案進不了 image。要先跑過 `make images` |
 | `make aws-app-test` | 要，只讀 | 對真的帳號算出 `app` 的計畫，並檢查對外暴露的規則 |
 
 `make aws-app-test` 在 `bootstrap` 還沒建之前也能跑。它把四種要從 `bootstrap` 查的東西換成假值：憑證、ECR repository、log group、dump bucket。其餘都是真的。它檢查這幾件事：
@@ -187,9 +223,14 @@ dump 固定寫到同一個 key。bucket 有版本，舊的 dump 保留 5 份，�
 - 資料庫不公開，而且有加密。
 - 沒有任何 task 有 public IP。
 - 只有 load balancer 接受來自網際網路的連線，而且只有 port 80 與 443。
-- load balancer 只把三條聊天路由送到 api。
+- load balancer 只把三條聊天路由送到 api，而且只收 POST。
+- `/internal` 底下的路徑由 load balancer 自己回 404，而且這條規則排在最前面。
+- 送到 api 的路徑不能用萬用字元，也不能在 `/api/` 以外。把 `/api/*` 或 `/internal/...` 填進去，計畫會直接失敗。
+- 後台登入的設定只給 web，`ADMIN_SERVICE_TOKEN` 只給 web 與 api。
 
-表中前三個指令 CI 也會跑。`make aws-app-test` 需要憑證，所以 CI 不跑。
+表中前四個指令 CI 也會跑。`make aws-app-test` 需要憑證，所以 CI 不跑。
+
+`make images-env-check` 做兩件事。第一，它在一個暫存資料夾放十一個假的 `.env` 檔，套用 repo 的 `.dockerignore`，看有沒有任何一個進得了 build。第二，它列出三個 image 裡的所有檔案，找到 `.env` 開頭的檔案就失敗。
 
 ## 設計決定
 
@@ -197,12 +238,41 @@ dump 固定寫到同一個 key。bucket 有版本，舊的 dump 保留 5 份，�
 
 瀏覽器連 `sales.weiii576.com`，全部先到 load balancer。
 
+- `/internal` 與 `/internal/*` 由 load balancer 自己回 404，不送給任何 service。這條規則最先比對。
 - `POST /api/chat`、`POST /api/feedback`、`POST /api/escalate` 直接送到 api。串流不經過 Next.js。
-- 其餘全部送到 web。
+- 其餘全部送到 web。`/admin` 與登入用的 `/admin/auth/*` 都在這裡。
 
-其他 `/api/` 開頭的路徑不會從外面送到 api。之後後台加的內部路徑也一樣。`/healthz` 從外面也到不了 api。
+其他 `/api/` 開頭的路徑不會從外面送到 api。`/healthz` 從外面也到不了 api。
 
 web 要呼叫 api 時走內部位址 `http://api.sales-agent-dev.internal:8000`。這是 ECS service discovery 在 VPC 的私有 DNS 註冊的名稱，會放進 `API_ORIGIN`。
+
+### 後台路徑的三層保護
+
+api 的後台路徑都在 `/internal/admin/` 底下。它們能核准問答，所以不能從外面碰到。
+
+1. load balancer 不轉送。上面的規則讓 `/internal/*` 在 load balancer 就得到 404。
+2. api 拒絕任何經過 proxy 的請求。請求帶有 `X-Forwarded-For`、`X-Forwarded-Proto`、`X-Forwarded-Port`、`X-Forwarded-Host`、`X-Amzn-Trace-Id`、`Forwarded`、`Via` 其中任何一個，api 就回 404，連 token 對不對都不看。
+3. 要帶 `ADMIN_SERVICE_TOKEN`。沒帶或帶錯是 401。
+
+第二層為什麼從外面騙不過：Application Load Balancer 轉送每個請求時，一定會自己加上 `X-Forwarded-For`、`X-Forwarded-Proto`、`X-Forwarded-Port` 與 `X-Amzn-Trace-Id`。外面的人可以多塞 header，但沒辦法叫 load balancer 不要加。這一層只看「有沒有」，不看內容，所以假造內容沒有用。就算哪天有人把第一層的規則改錯，請求還是會帶著這些 header 到 api，然後被擋下。
+
+api 的 task 沒有 public IP，security group 只收 load balancer 與 web 的連線。所以外面的請求要到 api，只有經過 load balancer 這一條路。
+
+web 的伺服器端直接連 api 的私有位址，中間沒有 proxy，請求不帶這些 header。本機也一樣，Next.js 直接連 `localhost:8000`。
+
+第二層擋不住的情況：VPC 裡面有別的程式直接連 api。這時只剩 token。目前能連到 api 的只有 load balancer 與 web 兩個 security group。
+
+### web 到 api 是沒有加密的 HTTP
+
+`ADMIN_SERVICE_TOKEN` 放在 `Authorization` header 裡，從 web 的 task 送到 api 的 task，走的是 VPC 內的 HTTP，沒有 TLS。load balancer 到兩個 service 也一樣。
+
+這在這個專案可以接受：
+
+- 兩邊都在 private subnet。流量不出 VPC，不經過 NAT gateway，也不經過 load balancer。
+- security group 只讓 web 與 load balancer 連 api 的 port 8000。
+- 這個 VPC 只有這個專案的東西，帳號只有一個人用。
+
+要注意的是：能在這個 VPC 裡面抓封包的人就看得到 token。如果之後 VPC 要和別的系統共用，就該在 api 前面加一個內部的 load balancer 做 TLS，或改用 ECS Service Connect 的 TLS。
 
 ### SSE 串流
 
@@ -233,7 +303,7 @@ Terraform 在 `app` 裡產生一組隨機密碼，寫進 SSM 參數，再讀回�
 
 這裡用的是 Terraform 的 ephemeral 值與 write-only 屬性。密碼與 `DATABASE_URL` 都不會出現在 state 與 plan 裡。
 
-`bootstrap` 的四個金鑰容器也用 write-only 屬性。這和「建立後忽略值的變動」不同：後者在下一次 refresh 時會把你寫入的真值讀進 state，前者不會。
+`bootstrap` 的七個參數容器也用 write-only 屬性。這和「建立後忽略值的變動」不同：後者在下一次 refresh 時會把你寫入的真值讀進 state，前者不會。
 
 ### RDS
 
@@ -341,6 +411,28 @@ load balancer 拿不掉。HTTPS、固定網域、路徑分流都靠它。
 | CKV_AWS_144 | S3 跨區複寫 | 資料可以重建 |
 | CKV2_AWS_5 | security group 沒有掛在任何資源上 | 誤判。它們掛在 ECS service 上，checkov 看不懂那個寫法 |
 
+### `AUTH_SECRET` 與 `ADMIN_SERVICE_TOKEN` 由 Terraform 產生
+
+這兩個值沒有人需要看到，也不需要和外面的系統對上，所以不請你手動寫入。寫法和資料庫密碼一樣：`app` 產生 64 個字元的隨機字串，用 write-only 屬性寫進 SSM 參數，不進 state。
+
+好處是少兩個手動步驟，也不會有人把同一個值貼到別的地方。web 與 api 讀的是同一個參數，所以兩邊的 token 一定相同。
+
+要知道的事：
+
+- 每次 `make aws-down` 再 `make aws-up`，兩個值都會換新的。登入狀態本來就只有八小時，重建後要重新登入一次。
+- 沒有單獨換掉它們的指令。懷疑 token 外洩時，`make aws-down` 再 `make aws-up`。
+- GitHub OAuth 的 client ID 與 secret 是 GitHub 發的，允許名單是你決定的，這三個沒辦法產生，所以放在 `bootstrap`。
+
+### 允許名單為什麼是 `帳號:id`
+
+GitHub 的帳號名稱可以改。改掉之後，別人可以註冊同一個名稱。只比對名稱的話，那個人就進得了後台。數字 id 不會變，也不會重複使用。
+
+所以名單的每一項是 `帳號:數字id`，登入時兩個都要和 GitHub 回報的一樣。只寫 id 也安全，但設定檔會變成一串看不出是誰的數字，寫錯了不容易發現。兩個都寫，名稱給人看，id 給程式認。
+
+代價是：你改了 GitHub 帳號名稱之後會被擋在外面，要更新這個參數才能再登入。
+
+核准人記的是帳號名稱。
+
 ## 還沒驗證的事
 
 到目前為止沒有執行過 `terraform apply`。下面這些只有實際建一次才知道。
@@ -353,9 +445,11 @@ load balancer 拿不掉。HTTPS、固定網域、路徑分流都靠它。
 - 第一次連 `sales.weiii576.com` 時，你的 DNS 可能還記著「這個名稱不存在」，最長十五分鐘。`aws-smoke` 在這段時間會失敗，晚點再跑就好。
 - deploy role 的權限夠不夠。還沒有 workflow 用過它。
 - 經過真的 load balancer 的 SSE 串流。本機只驗過經過 Next.js 的串流。
+- 經過真的 load balancer 與真的 GitHub 的後台登入。本機用正式版的 image 驗過：設了 `AUTH_URL` 之後，登入會導向 GitHub，而且帶的 callback 是 `https://sales.weiii576.com/admin/auth/callback/github`。GitHub 那一段要實際部署才驗得到。
+- 用 `for_each` 一次產生兩個 ephemeral 密碼的寫法。計畫通過，apply 沒跑過。
 
 ## 已知的限制
 
 - 限流是每個 container 各算各的。api 只開一個 task 時沒有差別。
-- 後台的 GitHub 登入還沒有金鑰容器。後台合併後，在 `infra/modules/naming` 加一行，再跑一次 `make aws-bootstrap-apply`。
+- execution role 可以讀 `/sales-agent/dev/` 底下的所有參數。三個 service 共用同一個 execution role，所以「web 拿不到模型金鑰」靠的是 task definition 沒有列出它，不是 IAM。要用 IAM 分開，得替每個 service 各建一個 execution role。
 - 還沒有自動部署。合併到 `main` 之後要自己跑 `make aws-push` 與 `make aws-redeploy`。
