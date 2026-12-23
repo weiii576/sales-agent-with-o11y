@@ -1,0 +1,8 @@
+id: R-01a29e25-87e8-76c7-85ef-d5e432cecfcd
+question: 請問耳機類商品的保固期限有多長？
+expected_doc_ids:
+- kb/policies/warranty-earphones.md
+answer: 耳機類產品保固 18 個月，自發票日起算。
+should_abstain: false
+failure_type: B
+source_trace_id: 01a29e25-87e8-76c7-85ef-d5e432cecfcd
