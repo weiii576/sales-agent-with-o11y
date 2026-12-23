@@ -19,6 +19,7 @@ from sales_core.db.models import Chunk, Product, SourceType, Turn
 from sales_core.detection.task import JudgeTask
 from sales_core.feedback.signals import Signal, SignalKey
 from sales_core.feedback.turns import TurnLog, reviewed_turn
+from sales_core.fixes.answers import AnswerIndex
 from sales_core.judging.judges import JudgedTurn
 from sales_core.retrieval.search import Retriever
 from sales_core.settings import Settings
@@ -64,6 +65,7 @@ class Harness:
             turn_log=TurnLog(self.engine, embedder, self.settings.rephrase_similarity_threshold),
             feedback=self.sink,
             jobs=self.jobs,
+            answers=AnswerIndex(self.engine, embedder, Path("kb"), "test"),
         )
 
     def client(self, *replies: AIMessage, verdicts: list[bool] | None = None) -> TestClient:

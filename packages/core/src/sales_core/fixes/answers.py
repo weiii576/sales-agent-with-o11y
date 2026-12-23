@@ -17,6 +17,10 @@ class AnswerStateError(ValueError):
     pass
 
 
+class AnswerIndexSyncError(RuntimeError):
+    pass
+
+
 @dataclass(frozen=True)
 class AnswerIndex:
     engine: Engine
@@ -56,6 +60,15 @@ def _move(
     raise AnswerStateError(f"answer {entry_id} is {status}, it cannot become {values['status']}")
 
 
+def _sync_after_move(index: AnswerIndex, entry_id: uuid.UUID, status: QaStatus) -> SyncResult:
+    try:
+        return index.sync(entry_id)
+    except Exception as error:
+        raise AnswerIndexSyncError(
+            f"answer {entry_id} is now {status} but the index sync failed"
+        ) from error
+
+
 def approve_answer(index: AnswerIndex, entry_id: uuid.UUID, approved_by: str) -> SyncResult:
     approver = approved_by.strip()
     if not approver:
@@ -66,12 +79,12 @@ def approve_answer(index: AnswerIndex, entry_id: uuid.UUID, approved_by: str) ->
         (QaStatus.DRAFT,),
         {"status": QaStatus.APPROVED, "approved_by": approver, "approved_at": datetime.now(UTC)},
     )
-    return index.sync(entry_id)
+    return _sync_after_move(index, entry_id, QaStatus.APPROVED)
 
 
 def retire_answer(index: AnswerIndex, entry_id: uuid.UUID) -> SyncResult:
     _move(index.engine, entry_id, (QaStatus.DRAFT, QaStatus.APPROVED), {"status": QaStatus.RETIRED})
-    return index.sync(entry_id)
+    return _sync_after_move(index, entry_id, QaStatus.RETIRED)
 
 
 def list_answers(engine: Engine, status: QaStatus | None = None) -> list[QaEntry]:

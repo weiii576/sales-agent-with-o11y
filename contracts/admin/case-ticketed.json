@@ -1,0 +1,34 @@
+{
+  "run_id": "0194f3a0-0000-7000-8000-000000000009",
+  "failure_type": "D",
+  "state": "ticketed",
+  "state_since": "2026-12-20T03:30:00Z",
+  "question": "AX-100 是入耳式還是耳罩式？",
+  "next_step": null,
+  "gate_failed": false,
+  "revision": 1,
+  "correction": "規格表沒有列出配戴形式。",
+  "expected_doc": null,
+  "trace_url": "https://aws.smith.langchain.com/o/00000000-0000-4000-8000-0000000000aa/projects/p/00000000-0000-4000-8000-0000000000bb/r/0194f3a0-0000-7000-8000-000000000009?trace_id=0194f3a0-0000-7000-8000-000000000009",
+  "cited_doc_ids": [],
+  "flagged_at": null,
+  "reviewed_at": "2026-12-20T02:55:00Z",
+  "timeline": [
+    {
+      "state": "confirmed",
+      "at": "2026-12-20T03:00:00Z"
+    },
+    {
+      "state": "ticketed",
+      "at": "2026-12-20T03:30:00Z"
+    }
+  ],
+  "target": {
+    "kind": "issue",
+    "issue_url": "https://github.com/weiii576/sales-agent-with-o11y/issues/13"
+  },
+  "regression_pull_request_url": "https://github.com/weiii576/sales-agent-with-o11y/pull/14",
+  "verification": null,
+  "gates": [],
+  "returned_reason": null
+}

@@ -15,11 +15,13 @@
     "cn": "^0.5.2",
     "lucide-react": "^1.95.0",
     "next": "16.5.3",
+    "next-auth": "5.0.0-beta.32",
     "radix-ui": "^1.9.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
+    "server-only": "^0.0.1",
     "zod": "^4.6.7",
     "zustand": "^5.1.1"
   },

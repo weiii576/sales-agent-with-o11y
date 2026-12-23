@@ -1,0 +1,27 @@
+{
+  "index_version": 0,
+  "case_count": 9,
+  "failure_types": {
+    "A": 3,
+    "B": 5,
+    "C": 0,
+    "D": 1,
+    "E": 0
+  },
+  "states": {
+    "confirmed": 1,
+    "proposed": 2,
+    "approved": 2,
+    "indexed": 1,
+    "verified": 1,
+    "returned": 1,
+    "ticketed": 1
+  },
+  "review_backlog": 2,
+  "oldest_unreviewed_at": "2026-12-20T17:30:00Z",
+  "verified_count": 1,
+  "median_lead_time_days": 0.5,
+  "recurred_count": 0,
+  "recurrence_rate": 0.0,
+  "annotation_queues_url": "https://aws.smith.langchain.com/o/00000000-0000-4000-8000-0000000000aa/annotation-queues"
+}

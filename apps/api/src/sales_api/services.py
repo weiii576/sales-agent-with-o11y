@@ -11,6 +11,7 @@ from sales_core.detection.jobs import DetectionJobs, QueuedDetectionJobs, make_j
 from sales_core.feedback.langsmith import LangSmithFeedbackSink, connect_tracing
 from sales_core.feedback.signals import DiscardingFeedbackSink, FeedbackSink
 from sales_core.feedback.turns import TurnLog
+from sales_core.fixes.answers import AnswerIndex
 from sales_core.index.embeddings import DeepInfraEmbedder
 from sales_core.retrieval.rerank import DeepInfraReranker
 from sales_core.retrieval.search import Retriever
@@ -23,6 +24,7 @@ class Services:
     turn_log: TurnLog
     feedback: FeedbackSink
     jobs: DetectionJobs
+    answers: AnswerIndex
 
 
 @asynccontextmanager
@@ -53,6 +55,7 @@ async def production_services(settings: Settings) -> AsyncIterator[Services]:
                         LangSmithFeedbackSink(tracing) if tracing else DiscardingFeedbackSink()
                     ),
                     jobs=QueuedDetectionJobs(job_app),
+                    answers=AnswerIndex(engine, embedder, settings.kb_dir, settings.app_version),
                 )
     finally:
         if tracing is not None:

@@ -21,10 +21,17 @@ locals {
   images         = ["web", "api", "worker"]
   log_processes  = ["web", "api", "worker", "ops"]
   secret_parameter_names = {
-    DEEPINFRA_API_KEY = "deepinfra-api-key"
-    LANGSMITH_API_KEY = "langsmith-api-key"
-    GITHUB_TOKEN      = "github-token"
-    USER_ID_SALT      = "user-id-salt"
+    DEEPINFRA_API_KEY  = "deepinfra-api-key"
+    LANGSMITH_API_KEY  = "langsmith-api-key"
+    GITHUB_TOKEN       = "github-token"
+    USER_ID_SALT       = "user-id-salt"
+    AUTH_GITHUB_ID     = "github-oauth-client-id"
+    AUTH_GITHUB_SECRET = "github-oauth-client-secret"
+    ADMIN_GITHUB_USERS = "admin-github-users"
+  }
+  generated_secret_parameter_names = {
+    AUTH_SECRET         = "auth-secret"
+    ADMIN_SERVICE_TOKEN = "admin-service-token"
   }
 }
 
@@ -42,6 +49,10 @@ output "parameter_arn_prefix" {
 
 output "secret_parameters" {
   value = { for variable, name in local.secret_parameter_names : variable => "${local.parameter_path}/${name}" }
+}
+
+output "generated_secret_parameters" {
+  value = { for variable, name in local.generated_secret_parameter_names : variable => "${local.parameter_path}/${name}" }
 }
 
 output "repositories" {

@@ -1,4 +1,4 @@
-.PHONY: sync up down db-shell migrate seed reindex langsmith-setup loop qa-list qa-approve qa-retire eval-retrieval eval-retrieval-baseline eval-retrieval-all eval-agent eval-agent-baseline eval-judges eval-judges-baseline product-pages api worker web web-install web-lint web-typecheck web-test web-build web-check lint fmt typecheck test check sse-fixtures hooks secrets-scan
+.PHONY: sync up down db-shell migrate seed reindex langsmith-setup loop qa-list qa-approve qa-retire eval-retrieval eval-retrieval-baseline eval-retrieval-all eval-agent eval-agent-baseline eval-judges eval-judges-baseline product-pages api worker web web-install web-lint web-typecheck web-test web-build web-check lint fmt typecheck test check sse-fixtures admin-fixtures admin-env hooks secrets-scan
 
 sync:
 	uv sync --locked
@@ -105,13 +105,19 @@ check: lint typecheck test
 sse-fixtures:
 	UPDATE_SSE_FIXTURES=1 uv run pytest apps/api/tests/test_chat_api.py -k sse_stream_matches
 
+admin-fixtures:
+	UPDATE_ADMIN_FIXTURES=1 uv run pytest apps/api/tests/test_admin_api.py
+
+admin-env:
+	@apps/web/admin-env.sh $(LOGIN)
+
 hooks:
 	uv run pre-commit install
 
 secrets-scan:
 	uv run pre-commit run gitleaks --all-files
 
-.PHONY: images docker-lint infra-check infra-security aws-guard aws-bootstrap-create aws-bootstrap-migrate-state aws-bootstrap-init aws-bootstrap-plan aws-bootstrap-apply aws-secrets-status aws-secret-set aws-push aws-app-init aws-app-test aws-app-plan aws-app-apply aws-app-destroy aws-migrate aws-seed aws-reindex aws-loop aws-langsmith-setup aws-db-dump aws-db-restore aws-db-restore-if-dumped aws-redeploy aws-wait aws-smoke aws-logs aws-up aws-down
+.PHONY: images images-env-check docker-lint infra-check infra-security aws-guard aws-bootstrap-create aws-bootstrap-migrate-state aws-bootstrap-init aws-bootstrap-plan aws-bootstrap-apply aws-secrets-status aws-secret-set aws-push aws-app-init aws-app-test aws-app-plan aws-app-apply aws-app-destroy aws-migrate aws-seed aws-reindex aws-loop aws-langsmith-setup aws-db-dump aws-db-restore aws-db-restore-if-dumped aws-redeploy aws-wait aws-smoke aws-logs aws-up aws-down
 
 AWS_REGION ?= us-east-1
 IMAGE_TAG ?= live
@@ -133,6 +139,9 @@ images:
 	$(DOCKER_BUILD) --target api -t sales-agent/api:$(GIT_SHA) .
 	$(DOCKER_BUILD) --target worker -t sales-agent/worker:$(GIT_SHA) .
 	$(DOCKER_BUILD) -f apps/web/Dockerfile -t sales-agent/web:$(GIT_SHA) .
+
+images-env-check:
+	infra/check-image-env.sh sales-agent/api:$(GIT_SHA) sales-agent/worker:$(GIT_SHA) sales-agent/web:$(GIT_SHA)
 
 infra-check:
 	terraform fmt -check -recursive infra
@@ -231,6 +240,8 @@ aws-smoke:
 	curl -fsS -o /dev/null -w 'chat page: %{http_code}\n' $$($(APP_OUTPUT) url)/
 	curl -sS -o /dev/null -w 'plain HTTP: %{http_code}, 301 expected\n' http://$$($(APP_OUTPUT) url | sed 's|^https://||')/
 	curl -sS -o /dev/null -w 'health route from the internet: %{http_code}, 404 expected\n' $$($(APP_OUTPUT) url)/healthz
+	curl -sS -o /dev/null -w 'admin API from the internet: %{http_code}, 404 expected\n' $$($(APP_OUTPUT) url)/internal/admin/overview
+	curl -sS -o /dev/null -w 'admin console without a session: %{http_code}, 307 expected\n' $$($(APP_OUTPUT) url)/admin
 	curl -fsSN -X POST -H 'Content-Type: application/json' -d '{"message":"耳機保固多久？"}' $$($(APP_OUTPUT) url)/api/chat
 
 aws-logs: aws-guard

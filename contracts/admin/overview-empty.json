@@ -1,0 +1,27 @@
+{
+  "index_version": 0,
+  "case_count": 0,
+  "failure_types": {
+    "A": 0,
+    "B": 0,
+    "C": 0,
+    "D": 0,
+    "E": 0
+  },
+  "states": {
+    "confirmed": 0,
+    "proposed": 0,
+    "approved": 0,
+    "indexed": 0,
+    "verified": 0,
+    "returned": 0,
+    "ticketed": 0
+  },
+  "review_backlog": 0,
+  "oldest_unreviewed_at": null,
+  "verified_count": 0,
+  "median_lead_time_days": null,
+  "recurred_count": 0,
+  "recurrence_rate": null,
+  "annotation_queues_url": null
+}

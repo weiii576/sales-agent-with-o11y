@@ -1,0 +1,27 @@
+{
+  "run_id": "0194f3a0-0000-7000-8000-000000000001",
+  "failure_type": "A",
+  "state": "confirmed",
+  "state_since": "2026-12-20T11:00:00Z",
+  "question": null,
+  "next_step": "loop_drafts_fix",
+  "gate_failed": false,
+  "revision": 1,
+  "correction": "可以寄到離島，運費另計。",
+  "expected_doc": null,
+  "trace_url": "https://aws.smith.langchain.com/o/00000000-0000-4000-8000-0000000000aa/projects/p/00000000-0000-4000-8000-0000000000bb/r/0194f3a0-0000-7000-8000-000000000001?trace_id=0194f3a0-0000-7000-8000-000000000001",
+  "cited_doc_ids": [],
+  "flagged_at": null,
+  "reviewed_at": "2026-12-20T10:55:00Z",
+  "timeline": [
+    {
+      "state": "confirmed",
+      "at": "2026-12-20T11:00:00Z"
+    }
+  ],
+  "target": null,
+  "regression_pull_request_url": null,
+  "verification": null,
+  "gates": [],
+  "returned_reason": null
+}
