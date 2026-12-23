@@ -110,8 +110,8 @@ class AnswerTargetView(BaseModel):
 class DocumentTargetView(BaseModel):
     kind: Literal["document"] = "document"
     doc_id: str
-    old_text: str
-    new_text: str
+    old_text: MaskedText
+    new_text: MaskedText
     pull_request_url: str
 
 
@@ -139,13 +139,13 @@ class VerificationView(BaseModel):
 class GateView(BaseModel):
     name: str
     passed: bool
-    summary: str
+    summary: MaskedText
 
 
 class CaseDetailView(CaseSummaryView):
     revision: int
     correction: MaskedText | None
-    expected_doc: str | None
+    expected_doc: MaskedText | None
     trace_url: str
     cited_doc_ids: list[str]
     flagged_at: datetime | None

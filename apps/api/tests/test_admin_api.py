@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import uuid
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
@@ -9,10 +10,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
+from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import ValidationError
-from sales_api.admin import ADMIN_PREFIX
+from sales_api.admin import ADMIN_PREFIX, INTERNAL_PREFIX, PROXY_HEADERS
 from sales_api.admin_views import NextStep
 from sales_api.main import create_app
 from sales_api.services import Services
@@ -40,7 +43,7 @@ from sales_core.testing import (
     VectorsByText,
     direction,
 )
-from sqlalchemy import Engine, insert, select
+from sqlalchemy import Engine, create_engine, insert, select
 
 FIXTURES = Path(__file__).resolve().parents[3] / "contracts" / "admin"
 SERVICE_TOKEN = "test-service-token-0123456789abcdef"
@@ -281,6 +284,7 @@ ANSWERS: list[dict[str, Any]] = [
 class AdminBench:
     engine: Engine
     kb_dir: Path
+    answer_engine: Engine | None = None
 
     @property
     def embedder(self) -> VectorsByText:
@@ -302,22 +306,36 @@ class AdminBench:
             turn_log=TurnLog(self.engine, self.embedder, 0.87),
             feedback=RecordingFeedbackSink(),
             jobs=RecordingDetectionJobs(),
-            answers=AnswerIndex(self.engine, self.embedder, self.kb_dir, "test"),
+            answers=AnswerIndex(
+                self.answer_engine or self.engine, self.embedder, self.kb_dir, "test"
+            ),
         )
 
-    def client(self, token: str | None = SERVICE_TOKEN, *, authorized: bool = True) -> TestClient:
+    def client(
+        self,
+        token: str | None = SERVICE_TOKEN,
+        *,
+        authorized: bool = True,
+        raise_server_exceptions: bool = True,
+    ) -> TestClient:
         settings = Settings(_env_file=None, admin_service_token=token)
-        client = TestClient(create_app(settings, self.services()))
+        client = TestClient(
+            create_app(settings, self.services()),
+            raise_server_exceptions=raise_server_exceptions,
+        )
         if authorized:
             client.headers["Authorization"] = f"Bearer {SERVICE_TOKEN}"
         return client
 
-    def seed(self, cases: Sequence[str] = tuple(CASES)) -> None:
+    def seed(
+        self,
+        cases: Sequence[str] = tuple(CASES),
+        extra_cases: Sequence[dict[str, Any]] = (),
+    ) -> None:
         with self.engine.begin() as connection:
             for answer in ANSWERS:
                 connection.execute(insert(QaEntry).values(**answer))
-            for name in cases:
-                case = CASES[name]
+            for case in [*(CASES[name] for name in cases), *extra_cases]:
                 connection.execute(
                     insert(ReviewCaseRow).values(
                         trace_url=TRACE_URL.format(run_id=case["run_id"]),
@@ -362,42 +380,120 @@ def _matches_fixture(name: str, body: Any) -> None:
     )
 
 
-ROUTES = [
-    ("get", "/overview"),
-    ("get", "/cases"),
-    ("get", f"/cases/{VERIFIED}"),
-    ("get", "/answers"),
-    ("post", f"/answers/{DRAFT_ANSWER}/approve"),
-    ("post", f"/answers/{DRAFT_ANSWER}/retire"),
-]
+APPROVAL = {"approved_by": "weiii576"}
+LOAD_BALANCER_HEADERS = {
+    "X-Forwarded-For": "203.0.113.9",
+    "X-Forwarded-Proto": "https",
+    "X-Forwarded-Port": "443",
+    "X-Amzn-Trace-Id": "Root=1-67891233-abcdef012345678912345678",
+}
+KNOWN_ROUTES = {
+    ("GET", "/internal/admin/overview"),
+    ("GET", "/internal/admin/cases"),
+    ("GET", "/internal/admin/cases/{run_id}"),
+    ("GET", "/internal/admin/answers"),
+    ("POST", "/internal/admin/answers/{answer_id}/approve"),
+    ("POST", "/internal/admin/answers/{answer_id}/retire"),
+}
 
 
-@pytest.mark.parametrize(("method", "path"), ROUTES)
-def test_every_admin_route_refuses_a_request_without_the_service_credential(
-    bench: AdminBench, method: str, path: str
+def _internal_routes(app: FastAPI) -> list[tuple[str, str, str]]:
+    found = []
+    for route in iter_route_contexts(app.routes):
+        template = route.path or ""
+        if not template.startswith(INTERNAL_PREFIX):
+            continue
+        assert isinstance(route.original_route, APIRoute), (
+            f"{template} is under {INTERNAL_PREFIX} but is not a plain API route, "
+            "so this test cannot prove it is guarded"
+        )
+        path = re.sub(r"{[^}]+}", str(DRAFT_ANSWER), template)
+        found.extend((method, template, path) for method in sorted(route.methods or ()))
+    return found
+
+
+def _status_codes(client: TestClient, headers: dict[str, str]) -> dict[tuple[str, str], int]:
+    assert isinstance(client.app, FastAPI)
+    return {
+        (method, template): client.request(method, path, headers=headers, json=APPROVAL).status_code
+        for method, template, path in _internal_routes(client.app)
+    }
+
+
+def test_every_route_under_internal_refuses_a_request_without_the_service_credential(
+    bench: AdminBench,
 ) -> None:
     bench.seed()
     with bench.client(authorized=False) as client:
-        missing = client.request(method, ADMIN_PREFIX + path)
-        wrong = client.request(
-            method, ADMIN_PREFIX + path, headers={"Authorization": "Bearer " + "x" * 40}
-        )
+        missing = _status_codes(client, {})
+        wrong = _status_codes(client, {"Authorization": "Bearer " + "x" * 40})
 
-    assert (missing.status_code, wrong.status_code) == (401, 401)
+    assert set(missing) >= KNOWN_ROUTES
+    assert {route: code for route, code in missing.items() if code != 401} == {}
+    assert {route: code for route, code in wrong.items() if code != 401} == {}
     assert bench.answer(DRAFT_ANSWER).status is QaStatus.DRAFT
 
 
-@pytest.mark.parametrize(("method", "path"), ROUTES)
-def test_every_admin_route_is_off_when_the_api_has_no_service_credential(
-    bench: AdminBench, method: str, path: str
+def test_every_route_under_internal_is_off_when_the_api_has_no_service_credential(
+    bench: AdminBench,
 ) -> None:
     bench.seed()
     with bench.client(token=None) as client:
-        response = client.request(method, ADMIN_PREFIX + path, json={"approved_by": "weiii576"})
-        empty = client.request(method, ADMIN_PREFIX + path, headers={"Authorization": "Bearer "})
+        unset = _status_codes(client, {})
+        empty = _status_codes(client, {"Authorization": "Bearer "})
 
-    assert (response.status_code, empty.status_code) == (503, 503)
+    assert set(unset) >= KNOWN_ROUTES
+    assert {route: code for route, code in unset.items() if code != 503} == {}
+    assert {route: code for route, code in empty.items() if code != 503} == {}
     assert bench.answer(DRAFT_ANSWER).status is QaStatus.DRAFT
+
+
+def test_every_route_under_internal_refuses_a_request_that_came_through_the_load_balancer(
+    bench: AdminBench,
+) -> None:
+    bench.seed()
+    with bench.client() as client:
+        forwarded = _status_codes(client, LOAD_BALANCER_HEADERS)
+        direct = client.get(f"{ADMIN_PREFIX}/overview")
+
+    assert set(forwarded) >= KNOWN_ROUTES
+    assert {route: code for route, code in forwarded.items() if code != 404} == {}
+    assert bench.answer(DRAFT_ANSWER).status is QaStatus.DRAFT
+    assert direct.status_code == 200
+
+
+@pytest.mark.parametrize("header", PROXY_HEADERS)
+def test_one_proxy_header_is_enough_to_refuse_even_with_the_right_credential(
+    bench: AdminBench, header: str
+) -> None:
+    bench.seed()
+    with bench.client() as client:
+        response = client.post(
+            f"{ADMIN_PREFIX}/answers/{DRAFT_ANSWER}/approve",
+            json=APPROVAL,
+            headers={header: "203.0.113.9"},
+        )
+
+    assert response.status_code == 404
+    assert bench.answer(DRAFT_ANSWER).status is QaStatus.DRAFT
+
+
+def test_a_route_added_under_internal_without_the_guards_is_caught(bench: AdminBench) -> None:
+    settings = Settings(_env_file=None, admin_service_token=SERVICE_TOKEN)
+    app = create_app(settings, bench.services())
+
+    @app.get(f"{INTERNAL_PREFIX}/forgotten")
+    def forgotten() -> dict[str, bool]:
+        return {"guarded": False}
+
+    with TestClient(app) as client:
+        anonymous = _status_codes(client, {})
+        client.headers["Authorization"] = f"Bearer {SERVICE_TOKEN}"
+        forwarded = _status_codes(client, LOAD_BALANCER_HEADERS)
+
+    route = ("GET", "/internal/forgotten")
+    assert {route: code for route, code in anonymous.items() if code != 401} == {route: 200}
+    assert {route: code for route, code in forwarded.items() if code != 404} == {route: 200}
 
 
 def test_a_service_credential_too_short_to_be_a_secret_is_rejected_at_startup() -> None:
@@ -539,6 +635,43 @@ def test_contact_details_in_stored_text_are_masked(bench: AdminBench) -> None:
     assert "[email 已遮蔽]" in case.json()["correction"]
     assert "[電話已遮蔽]" in case.json()["verification"]["correctness_reason"]
     assert any("[電話已遮蔽]" in answer["answer"] for answer in answers.json()["answers"])
+
+
+def test_contact_details_in_a_document_fix_and_its_gates_are_masked(bench: AdminBench) -> None:
+    run_id = _id(10)
+    bench.seed(
+        cases=(),
+        extra_cases=[
+            {
+                **CASES["verified"],
+                "run_id": run_id,
+                "expected_doc": "王小明 wang@example.com 提供的保固文件",
+                "document_edit": {
+                    "doc_id": WARRANTY_DOC,
+                    "old_text": "保固問題請撥 0912-345-678。",
+                    "new_text": "保固問題請寄 owner@example.com。",
+                },
+                "gates": [
+                    {
+                        "name": "agent",
+                        "passed": False,
+                        "summary": "regression on「我的電話是 0912-345-678」",
+                    }
+                ],
+            }
+        ],
+    )
+    with bench.client() as client:
+        response = client.get(f"{ADMIN_PREFIX}/cases/{run_id}")
+
+    body = response.json()
+    assert response.status_code == 200
+    for leaked in ("0912-345-678", "owner@example.com", "wang@example.com"):
+        assert leaked not in response.text
+    assert body["target"]["old_text"] == "保固問題請撥 [電話已遮蔽]。"
+    assert body["target"]["new_text"] == "保固問題請寄 [email 已遮蔽]。"
+    assert body["expected_doc"] == "王小明 [email 已遮蔽] 提供的保固文件"
+    assert body["gates"][0]["summary"] == "regression on「我的電話是 [電話已遮蔽]」"
 
 
 def test_unknown_case_is_not_found(bench: AdminBench) -> None:
@@ -687,3 +820,37 @@ def test_index_sync_failure_is_reported_without_the_text_of_the_answer(
     assert response.status_code == 502
     assert response.json() == {"detail": "index_sync_failed"}
     assert "宅配" not in caplog.text
+    assert bench.answer(DRAFT_ANSWER).status is QaStatus.APPROVED
+
+
+@pytest.mark.parametrize("action", ["approve", "retire"])
+def test_failure_before_the_status_changes_is_not_reported_as_an_index_sync_failure(
+    bench: AdminBench, action: str
+) -> None:
+    bench.seed()
+    bench.answer_engine = create_engine(
+        "postgresql+psycopg://nobody@127.0.0.1:1/nothing", connect_args={"connect_timeout": 2}
+    )
+    with bench.client(raise_server_exceptions=False) as client:
+        response = client.post(f"{ADMIN_PREFIX}/answers/{DRAFT_ANSWER}/{action}", json=APPROVAL)
+
+    assert response.status_code == 500
+    assert "index_sync_failed" not in response.text
+    assert bench.answer(DRAFT_ANSWER).status is QaStatus.DRAFT
+
+
+def test_index_sync_failure_on_retirement_says_the_status_already_changed(
+    bench: AdminBench, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    bench.seed()
+
+    def broken(*_: object, **__: object) -> None:
+        raise RuntimeError("index is unreachable")
+
+    monkeypatch.setattr("sales_core.fixes.answers.sync_index", broken)
+    with bench.client() as client:
+        response = client.post(f"{ADMIN_PREFIX}/answers/{APPROVED_ANSWER}/retire", json={})
+
+    assert (response.status_code, response.json()) == (502, {"detail": "index_sync_failed"})
+    assert bench.answer(APPROVED_ANSWER).status is QaStatus.RETIRED
+    assert "changed its status but the index sync failed: RuntimeError" in caplog.text

@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sales_core.db.models import IndexState, QaEntry, QaStatus, ReviewCaseRow
 from sales_core.fixes.answers import (
     AnswerIndex,
+    AnswerIndexSyncError,
     AnswerStateError,
     approve_answer,
     list_answers,
@@ -35,7 +36,17 @@ from sales_api.admin_views import (
 
 logger = logging.getLogger(__name__)
 
-ADMIN_PREFIX = "/internal/admin"
+INTERNAL_PREFIX = "/internal"
+ADMIN_PREFIX = f"{INTERNAL_PREFIX}/admin"
+PROXY_HEADERS = (
+    "x-forwarded-for",
+    "x-forwarded-proto",
+    "x-forwarded-port",
+    "x-forwarded-host",
+    "x-amzn-trace-id",
+    "forwarded",
+    "via",
+)
 INDEX_SYNC_FAILED = "index_sync_failed"
 
 
@@ -55,6 +66,11 @@ def _answer(engine: Engine, answer_id: uuid.UUID) -> AnswerView:
     with engine.connect() as connection:
         row = connection.execute(select(QaEntry).where(QaEntry.id == answer_id)).one()
     return answer_view(QaEntry(**row._mapping), _case_run_ids(engine))
+
+
+def refuse_proxied_request(request: Request) -> None:
+    if any(header in request.headers for header in PROXY_HEADERS):
+        raise HTTPException(status.HTTP_404_NOT_FOUND)
 
 
 def create_admin_router(settings: Settings) -> APIRouter:
@@ -86,7 +102,7 @@ def create_admin_router(settings: Settings) -> APIRouter:
     Database = Annotated[Engine, Depends(engine)]
     router = APIRouter(
         prefix=ADMIN_PREFIX,
-        dependencies=[Depends(require_service_credential)],
+        dependencies=[Depends(refuse_proxied_request), Depends(require_service_credential)],
         include_in_schema=False,
     )
 
@@ -95,12 +111,14 @@ def create_admin_router(settings: Settings) -> APIRouter:
             answer=_answer(index.engine, answer_id), index=index_sync_view(result)
         )
 
-    def index_sync_failure(action: str, answer_id: uuid.UUID, error: Exception) -> HTTPException:
+    def index_sync_failure(
+        action: str, answer_id: uuid.UUID, error: AnswerIndexSyncError
+    ) -> HTTPException:
         logger.error(
             "%s of answer %s changed its status but the index sync failed: %s",
             action,
             answer_id,
-            type(error).__name__,
+            type(error.__cause__).__name__,
         )
         return HTTPException(status.HTTP_502_BAD_GATEWAY, INDEX_SYNC_FAILED)
 
@@ -147,7 +165,7 @@ def create_admin_router(settings: Settings) -> APIRouter:
             result = approve_answer(index, answer_id, body.approved_by)
         except AnswerStateError as error:
             raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
-        except Exception as error:
+        except AnswerIndexSyncError as error:
             raise index_sync_failure("approval", answer_id, error) from error
         return changed(index, answer_id, result)
 
@@ -157,7 +175,7 @@ def create_admin_router(settings: Settings) -> APIRouter:
             result = retire_answer(index, answer_id)
         except AnswerStateError as error:
             raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
-        except Exception as error:
+        except AnswerIndexSyncError as error:
             raise index_sync_failure("retirement", answer_id, error) from error
         return changed(index, answer_id, result)
 
