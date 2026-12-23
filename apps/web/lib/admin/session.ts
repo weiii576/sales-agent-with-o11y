@@ -4,15 +4,16 @@ import { io } from "next/cache";
 import { redirect } from "next/navigation";
 
 import type { Access, AdminAccess } from "./access";
-import { accessOfSession, readAuthSettings } from "./access";
+import { accessOfSession } from "./access";
 import { createAdminApi } from "./api";
 import type { AdminApi } from "./api";
 import { auth } from "./auth";
 import { ACCESS_DENIED_PATH, SIGN_IN_PATH } from "./auth-config";
+import { authSettings } from "./settings";
 
 export async function currentAccess(): Promise<Access> {
   await io();
-  return accessOfSession(readAuthSettings(process.env), await auth());
+  return accessOfSession(authSettings(), await auth());
 }
 
 export async function requireAdmin(): Promise<AdminAccess> {

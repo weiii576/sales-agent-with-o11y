@@ -2,18 +2,20 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { fixture } from "@/lib/admin/fixtures";
+import { readLinkHosts } from "@/lib/admin/links";
 import type { CaseDetail } from "@/lib/admin/schema";
 import { caseDetailSchema } from "@/lib/admin/schema";
 
 import { CaseDetailView } from "./case-detail";
 
 const NOW = "2026-12-21T02:00:00Z";
+const LINK_HOSTS = readLinkHosts({});
 
 afterEach(cleanup);
 
 function show(name: string, change: (detail: CaseDetail) => CaseDetail = (detail) => detail) {
   const detail = change(caseDetailSchema.parse(fixture(name)));
-  render(<CaseDetailView detail={detail} now={NOW} />);
+  render(<CaseDetailView detail={detail} now={NOW} linkHosts={LINK_HOSTS} />);
   return detail;
 }
 
@@ -118,6 +120,44 @@ describe("case detail", () => {
     expect(within(section("退回原因")).getByText(/the answer does not match/)).toBeTruthy();
     expect(within(section("驗證結果")).getAllByText("未通過").length).toBeGreaterThan(0);
     expect(screen.queryByRole("heading", { name: "修正目標" })).toBeNull();
+  });
+
+  it.each(["javascript:alert(document.cookie)", "https://github.com.evil.example/pull/12"])(
+    "shows %s as text and never as a link",
+    (url) => {
+      show("case-verified", (detail) => ({
+        ...detail,
+        trace_url: url,
+        regression_pull_request_url: url,
+        target:
+          detail.target?.kind === "document"
+            ? { ...detail.target, pull_request_url: url }
+            : detail.target,
+      }));
+      expect(screen.queryAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+        "/admin/cases",
+      ]);
+      expect(document.querySelector(`[href="${url}"]`)).toBeNull();
+      expect(within(section("連結")).getAllByText(url)).toHaveLength(2);
+      expect(within(section("修正目標")).getAllByText(url).length).toBeGreaterThan(0);
+    },
+  );
+
+  it("shows a javascript URL of an issue or of a waiting pull request as text", () => {
+    const url = "javascript:alert(1)";
+    show("case-ticketed", (detail) => ({ ...detail, target: { kind: "issue", issue_url: url } }));
+    expect(within(section("修正目標")).queryByRole("link")).toBeNull();
+    expect(within(section("修正目標")).getByText(url)).toBeTruthy();
+    cleanup();
+    show("case-proposed-document", (detail) => ({
+      ...detail,
+      target:
+        detail.target?.kind === "document"
+          ? { ...detail.target, pull_request_url: url }
+          : detail.target,
+    }));
+    expect(screen.queryByRole("link", { name: /到 GitHub 看這個 PR/ })).toBeNull();
+    expect(document.querySelector('a[href^="javascript"]')).toBeNull();
   });
 
   it("links a ticketed case to its issue", () => {

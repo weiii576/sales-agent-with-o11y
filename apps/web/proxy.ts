@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 
-import { accessOfSession, readAuthSettings } from "@/lib/admin/access";
+import { accessOfSession } from "@/lib/admin/access";
 import { auth } from "@/lib/admin/auth";
 import { gateDecision } from "@/lib/admin/gate";
+import { authSettings } from "@/lib/admin/settings";
 
 export const proxy = auth((request) => {
-  const access = accessOfSession(readAuthSettings(process.env), request.auth);
+  const access = accessOfSession(authSettings(), request.auth);
   const decision = gateDecision(access, request.method);
   switch (decision.kind) {
     case "pass":

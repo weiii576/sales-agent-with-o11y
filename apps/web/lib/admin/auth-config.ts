@@ -4,7 +4,7 @@ import GitHub from "next-auth/providers/github";
 import { z } from "zod";
 
 import type { AuthSettings } from "./access";
-import { isAllowedGithubLogin } from "./access";
+import { isAllowedGithubUser } from "./access";
 
 export const AUTH_BASE_PATH = "/admin/auth";
 export const SIGN_IN_PATH = "/admin/sign-in";
@@ -12,7 +12,9 @@ export const ACCESS_DENIED_PATH = `${SIGN_IN_PATH}?error=AccessDenied`;
 export const DEVELOPMENT_PROVIDER = "development";
 const SESSION_SECONDS = 8 * 60 * 60;
 
-const githubProfileSchema = z.object({ login: z.string().min(1) });
+const githubProfileSchema = z
+  .object({ login: z.string().min(1), id: z.number().int().positive() })
+  .transform((profile) => ({ login: profile.login, githubId: profile.id }));
 
 function providers(settings: AuthSettings): NextAuthConfig["providers"] {
   const enabled: NextAuthConfig["providers"] = [];
@@ -51,21 +53,27 @@ export function authConfig(settings: AuthSettings): NextAuthConfig {
         return (
           account?.provider === "github" &&
           github.success &&
-          isAllowedGithubLogin(settings, github.data.login)
+          isAllowedGithubUser(settings, github.data)
         );
       },
       jwt({ token, account, profile }) {
         if (account?.provider === DEVELOPMENT_PROVIDER) {
           token.login = settings.developmentLogin;
+          token.githubId = undefined;
           token.provider = DEVELOPMENT_PROVIDER;
         } else if (account?.provider === "github") {
-          token.login = githubProfileSchema.parse(profile).login;
+          const github = githubProfileSchema.parse(profile);
+          token.login = github.login;
+          token.githubId = github.githubId;
           token.provider = "github";
         }
         return token;
       },
       session({ session, token }) {
-        return { ...session, identity: { login: token.login, provider: token.provider } };
+        return {
+          ...session,
+          identity: { login: token.login, githubId: token.githubId, provider: token.provider },
+        };
       },
     },
   };

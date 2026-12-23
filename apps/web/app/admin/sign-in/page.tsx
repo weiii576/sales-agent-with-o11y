@@ -5,10 +5,10 @@ import { Suspense } from "react";
 import { Loading } from "@/components/admin/parts";
 import { DevelopmentSignInMark } from "@/components/admin/signed-in-as";
 import { Button } from "@/components/ui/button";
-import { readAuthSettings } from "@/lib/admin/access";
 import { signIn, signOut } from "@/lib/admin/auth";
 import { DEVELOPMENT_PROVIDER, SIGN_IN_PATH } from "@/lib/admin/auth-config";
 import { currentAccess } from "@/lib/admin/session";
+import { authSettings } from "@/lib/admin/settings";
 
 export const metadata: Metadata = {
   title: "登入後台｜極光數位客服示範",
@@ -31,7 +31,7 @@ async function signOutOfAdmin() {
 }
 
 const ERROR_COPY: Readonly<Record<string, string>> = {
-  AccessDenied: "這個 GitHub 帳號不在後台的允許名單內。",
+  AccessDenied: "這個 GitHub 帳號不在後台的允許名單內。帳號名稱與數字 id 都要相符。",
   Configuration: "登入設定有問題，請檢查伺服器的環境變數。",
 };
 
@@ -43,7 +43,18 @@ async function SignInOptions({
   const access = await currentAccess();
   if (access.kind === "admin") redirect("/admin");
   const { error } = await searchParams;
-  const settings = readAuthSettings(process.env);
+  const settings = authSettings();
+  if (settings.allowlist.kind === "malformed") {
+    return (
+      <div role="alert" className="space-y-2 rounded-md border border-destructive/50 px-3 py-2 text-sm leading-6">
+        <p>允許名單的設定有錯，所以現在沒有人可以登入後台。</p>
+        <p className="font-mono text-xs break-words">{settings.allowlist.problem}</p>
+        <p className="text-muted-foreground">
+          修正方式寫在 README 的「後台」一節。改完之後要重新啟動網頁。
+        </p>
+      </div>
+    );
+  }
   const denied = access.kind === "forbidden" ? "AccessDenied" : error;
   return (
     <div className="space-y-4">
@@ -55,7 +66,11 @@ async function SignInOptions({
       {access.kind === "forbidden" ? (
         <form action={signOutOfAdmin} className="space-y-2">
           <p className="text-sm text-muted-foreground">
-            目前登入的帳號是 <span className="font-mono">{access.login}</span>。
+            目前登入的帳號是{" "}
+            <span className="font-mono">
+              {access.login}:{access.githubId}
+            </span>
+            。
           </p>
           <Button type="submit" variant="outline" className="w-full">
             登出，換一個帳號

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import { CASE_STATE_LABEL, FAILURE_TYPE_LABEL, needsOwner } from "@/lib/admin/copy";
 import { formatDays, formatPercent, formatTaipeiTime } from "@/lib/admin/format";
+import type { LinkHosts } from "@/lib/admin/links";
 import type { CaseSummary, Overview } from "@/lib/admin/schema";
 import { caseStateSchema, failureTypeSchema } from "@/lib/admin/schema";
 
@@ -71,7 +72,7 @@ function FailureTypes({ overview }: { overview: Overview }) {
   );
 }
 
-function Backlog({ overview }: { overview: Overview }) {
+function Backlog({ overview, linkHosts }: { overview: Overview; linkHosts: LinkHosts }) {
   return (
     <Section title="待審積壓">
       <Figure value={String(overview.review_backlog)} unit="輪對話" />
@@ -83,7 +84,7 @@ function Backlog({ overview }: { overview: Overview }) {
       </Basis>
       {overview.annotation_queues_url ? (
         <p className="mt-2 text-xs text-muted-foreground">
-          <ExternalLink href={overview.annotation_queues_url}>
+          <ExternalLink url={overview.annotation_queues_url} hosts={linkHosts}>
             到 LangSmith 的標註佇列審核
           </ExternalLink>
         </p>
@@ -180,9 +181,11 @@ function OwnerQueue({ cases }: { cases: CaseSummary[] }) {
 export function OverviewPanel({
   overview,
   cases,
+  linkHosts,
 }: {
   overview: Overview;
   cases: CaseSummary[];
+  linkHosts: LinkHosts;
 }) {
   return (
     <div className="space-y-4">
@@ -195,7 +198,7 @@ export function OverviewPanel({
       <OwnerQueue cases={cases} />
       <div className="grid gap-4 md:grid-cols-2">
         <FailureTypes overview={overview} />
-        <Backlog overview={overview} />
+        <Backlog overview={overview} linkHosts={linkHosts} />
         <LeadTime overview={overview} />
         <Recurrence overview={overview} />
       </div>

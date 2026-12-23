@@ -2,6 +2,7 @@ import { Suspense } from "react";
 
 import { OverviewPanel } from "@/components/admin/overview";
 import { LoadFailure, Loading, PageHeading } from "@/components/admin/parts";
+import { readLinkHosts } from "@/lib/admin/links";
 import { adminApi, requireAdmin } from "@/lib/admin/session";
 
 async function Overview() {
@@ -10,7 +11,13 @@ async function Overview() {
   const [overview, cases] = await Promise.all([api.overview(admin), api.cases(admin)]);
   if (!overview.ok) return <LoadFailure failure={overview.failure} />;
   if (!cases.ok) return <LoadFailure failure={cases.failure} />;
-  return <OverviewPanel overview={overview.data} cases={cases.data.cases} />;
+  return (
+    <OverviewPanel
+      overview={overview.data}
+      cases={cases.data.cases}
+      linkHosts={readLinkHosts(process.env)}
+    />
+  );
 }
 
 export default function OverviewPage() {

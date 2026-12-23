@@ -4,6 +4,8 @@ import type { ReactNode } from "react";
 
 import type { AdminFailure } from "@/lib/admin/api";
 import { LOAD_FAILURE_COPY } from "@/lib/admin/copy";
+import type { LinkHosts } from "@/lib/admin/links";
+import { allowedHref } from "@/lib/admin/links";
 
 export const FOCUS_RING =
   "rounded-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/60";
@@ -48,14 +50,26 @@ export function Section({
 }
 
 export function ExternalLink({
-  href,
+  url,
+  hosts,
   children,
   className,
 }: {
-  href: string;
+  url: string;
+  hosts: LinkHosts;
   children: ReactNode;
   className?: string;
 }) {
+  const href = allowedHref(url, hosts);
+  if (href === null) {
+    return (
+      <span className={className}>
+        {children}
+        <span className="ml-1 font-mono text-xs break-all text-muted-foreground">{url}</span>
+        <span className="ml-1 text-xs text-muted-foreground">（不是預期的網址，不做成連結）</span>
+      </span>
+    );
+  }
   return (
     <a
       href={href}

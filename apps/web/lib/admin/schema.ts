@@ -43,7 +43,7 @@ export const overviewSchema = z.object({
   median_lead_time_days: z.number().nullable(),
   recurred_count: count,
   recurrence_rate: z.number().nullable(),
-  annotation_queues_url: z.url().nullable(),
+  annotation_queues_url: z.string().nullable(),
 });
 export type Overview = z.infer<typeof overviewSchema>;
 
@@ -70,9 +70,9 @@ export const targetSchema = z.discriminatedUnion("kind", [
     doc_id: z.string(),
     old_text: z.string(),
     new_text: z.string(),
-    pull_request_url: z.url(),
+    pull_request_url: z.string(),
   }),
-  z.object({ kind: z.literal("issue"), issue_url: z.url() }),
+  z.object({ kind: z.literal("issue"), issue_url: z.string() }),
 ]);
 export type Target = z.infer<typeof targetSchema>;
 
@@ -102,13 +102,13 @@ export const caseDetailSchema = z.object({
   revision: z.number().int().positive(),
   correction: z.string().nullable(),
   expected_doc: z.string().nullable(),
-  trace_url: z.url(),
+  trace_url: z.string(),
   cited_doc_ids: z.array(z.string()),
   flagged_at: timestamp.nullable(),
   reviewed_at: timestamp,
   timeline: z.array(z.object({ state: caseStateSchema, at: timestamp })),
   target: targetSchema.nullable(),
-  regression_pull_request_url: z.url().nullable(),
+  regression_pull_request_url: z.string().nullable(),
   verification: verificationSchema.nullable(),
   gates: z.array(gateSchema),
   returned_reason: z.string().nullable(),

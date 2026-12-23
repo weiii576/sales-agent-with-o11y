@@ -9,12 +9,13 @@ import {
   NEXT_STEP_COPY,
 } from "@/lib/admin/copy";
 import { elapsedBetween, formatTaipeiTime } from "@/lib/admin/format";
+import type { LinkHosts } from "@/lib/admin/links";
 import type { CaseDetail, Gate, Target, Verification } from "@/lib/admin/schema";
 
 import { FailureTypeBadge, PassBadge, StateBadge } from "./badges";
 import { Code, ExternalLink, FOCUS_RING, Section } from "./parts";
 
-function NextStepCallout({ detail }: { detail: CaseDetail }) {
+function NextStepCallout({ detail, linkHosts }: { detail: CaseDetail; linkHosts: LinkHosts }) {
   if (detail.gate_failed) {
     return (
       <div className="rounded-lg border border-destructive/50 px-4 py-3">
@@ -55,17 +56,17 @@ function NextStepCallout({ detail }: { detail: CaseDetail }) {
         {copy.summary}
       </p>
       <p className="mt-1 text-sm leading-6 text-muted-foreground">{copy.detail}</p>
-      <NextStepLink detail={detail} />
+      <NextStepLink detail={detail} linkHosts={linkHosts} />
     </div>
   );
 }
 
-function NextStepLink({ detail }: { detail: CaseDetail }) {
+function NextStepLink({ detail, linkHosts }: { detail: CaseDetail; linkHosts: LinkHosts }) {
   const target = detail.target;
   if (detail.next_step === "owner_merges_pull_request" && target?.kind === "document") {
     return (
       <p className="mt-2 text-sm">
-        <ExternalLink href={target.pull_request_url}>到 GitHub 看這個 PR</ExternalLink>
+        <ExternalLink url={target.pull_request_url} hosts={linkHosts}>到 GitHub 看這個 PR</ExternalLink>
       </p>
     );
   }
@@ -173,7 +174,7 @@ function Review({ detail }: { detail: CaseDetail }) {
   );
 }
 
-function TargetSection({ target }: { target: Target }) {
+function TargetSection({ target, linkHosts }: { target: Target; linkHosts: LinkHosts }) {
   if (target.kind === "answer") {
     return (
       <Section title="修正目標" aside="問答">
@@ -195,7 +196,7 @@ function TargetSection({ target }: { target: Target }) {
     return (
       <Section title="修正目標" aside="issue">
         <p className="text-sm">
-          <ExternalLink href={target.issue_url}>GitHub issue</ExternalLink>
+          <ExternalLink url={target.issue_url} hosts={linkHosts}>GitHub issue</ExternalLink>
         </p>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">
           這類失敗不是知識庫內容的問題，交給工程處理。
@@ -207,7 +208,7 @@ function TargetSection({ target }: { target: Target }) {
     <Section title="修正目標" aside="文件修改">
       <dl className="space-y-3">
         <Field label="PR">
-          <ExternalLink href={target.pull_request_url}>
+          <ExternalLink url={target.pull_request_url} hosts={linkHosts}>
             {target.pull_request_url.replace("https://github.com/", "")}
           </ExternalLink>
         </Field>
@@ -298,7 +299,15 @@ function Gates({ gates }: { gates: Gate[] }) {
   );
 }
 
-export function CaseDetailView({ detail, now }: { detail: CaseDetail; now: string }) {
+export function CaseDetailView({
+  detail,
+  now,
+  linkHosts,
+}: {
+  detail: CaseDetail;
+  now: string;
+  linkHosts: LinkHosts;
+}) {
   return (
     <article className="space-y-4">
       <header className="space-y-3">
@@ -323,7 +332,7 @@ export function CaseDetailView({ detail, now }: { detail: CaseDetail; now: strin
         <p className="font-mono text-xs break-all text-muted-foreground">{detail.run_id}</p>
       </header>
 
-      <NextStepCallout detail={detail} />
+      <NextStepCallout detail={detail} linkHosts={linkHosts} />
 
       {detail.returned_reason !== null ? (
         <Section title="退回原因" className="border-destructive/50">
@@ -336,18 +345,18 @@ export function CaseDetailView({ detail, now }: { detail: CaseDetail; now: strin
         <Review detail={detail} />
       </div>
 
-      {detail.target ? <TargetSection target={detail.target} /> : null}
+      {detail.target ? <TargetSection target={detail.target} linkHosts={linkHosts} /> : null}
       {detail.verification ? <VerificationSection verification={detail.verification} /> : null}
       {detail.gates.length > 0 ? <Gates gates={detail.gates} /> : null}
 
       <Section title="連結">
         <ul className="space-y-2 text-sm">
           <li>
-            <ExternalLink href={detail.trace_url}>LangSmith 上的 trace</ExternalLink>
+            <ExternalLink url={detail.trace_url} hosts={linkHosts}>LangSmith 上的 trace</ExternalLink>
           </li>
           {detail.regression_pull_request_url ? (
             <li>
-              <ExternalLink href={detail.regression_pull_request_url}>
+              <ExternalLink url={detail.regression_pull_request_url} hosts={linkHosts}>
                 加入回歸題目的 PR
               </ExternalLink>
             </li>

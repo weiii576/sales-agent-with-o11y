@@ -69,7 +69,7 @@ describe("approving and retiring an answer", () => {
 
   it.each([
     [{ kind: "anonymous" }, "signed_out"],
-    [{ kind: "forbidden", login: "stranger" }, "forbidden"],
+    [{ kind: "forbidden", login: "stranger", githubId: 7 }, "forbidden"],
   ] as const)("does nothing for %j", async (access: Access, failure) => {
     const api = apiReturning({ ok: true, data: APPROVED });
 

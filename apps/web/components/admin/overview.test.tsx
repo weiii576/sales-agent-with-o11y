@@ -2,17 +2,24 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { fixture } from "@/lib/admin/fixtures";
+import { readLinkHosts } from "@/lib/admin/links";
 import { casesSchema, overviewSchema } from "@/lib/admin/schema";
 
 import { OverviewPanel } from "./overview";
 
 afterEach(cleanup);
 
-function show(overviewName: string, casesName: string) {
+function show(overviewName: string, casesName: string, annotationQueuesUrl?: string) {
+  const overview = overviewSchema.parse(fixture(overviewName));
   render(
     <OverviewPanel
-      overview={overviewSchema.parse(fixture(overviewName))}
+      overview={
+        annotationQueuesUrl === undefined
+          ? overview
+          : { ...overview, annotation_queues_url: annotationQueuesUrl }
+      }
       cases={casesSchema.parse(fixture(casesName)).cases}
+      linkHosts={readLinkHosts({})}
     />,
   );
 }
@@ -48,6 +55,13 @@ describe("overview", () => {
     expect(recurrence.textContent).toContain("1 個修好的來源中有 0 個再被標記，樣本很少");
     expect(section("案例狀態").textContent).toContain("已提案2");
     expect(screen.getByText("index_version").parentElement?.textContent).toContain("是 0。");
+  });
+
+  it("shows an annotation queue URL with a javascript scheme as text", () => {
+    show("overview", "cases", "javascript:alert(1)");
+    expect(screen.queryByRole("link", { name: /LangSmith/ })).toBeNull();
+    expect(document.querySelector('a[href^="javascript"]')).toBeNull();
+    expect(screen.getByText("javascript:alert(1)")).toBeTruthy();
   });
 
   it("links to the LangSmith annotation queues", () => {

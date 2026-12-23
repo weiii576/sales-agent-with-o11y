@@ -2,9 +2,13 @@ import "server-only";
 
 import NextAuth from "next-auth";
 
-import { readAuthSettings } from "./access";
 import { authConfig } from "./auth-config";
+import { authSettings } from "./settings";
 
-export const { handlers, auth, signIn, signOut } = NextAuth(
-  authConfig(readAuthSettings(process.env)),
-);
+const settings = authSettings();
+
+if (settings.allowlist.kind === "malformed") {
+  console.error(`admin sign-in is off for everyone: ${settings.allowlist.problem}`);
+}
+
+export const { handlers, auth, signIn, signOut } = NextAuth(authConfig(settings));

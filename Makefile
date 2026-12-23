@@ -109,18 +109,7 @@ admin-fixtures:
 	UPDATE_ADMIN_FIXTURES=1 uv run pytest apps/api/tests/test_admin_api.py
 
 admin-env:
-	@test -n "$(LOGIN)" || { echo "usage: make admin-env LOGIN=<your GitHub login>"; exit 1; }
-	@test ! -e apps/web/.env.local || { echo "apps/web/.env.local already exists, edit it by hand"; exit 1; }
-	@grep -q '^ADMIN_SERVICE_TOKEN=.' .env 2>/dev/null || printf '\nADMIN_SERVICE_TOKEN=%s\n' "$$(openssl rand -hex 32)" >> .env
-	@{ grep '^ADMIN_SERVICE_TOKEN=.' .env | tail -1; \
-		echo "AUTH_SECRET=$$(openssl rand -hex 32)"; \
-		echo "ADMIN_GITHUB_LOGINS=$(LOGIN)"; \
-		echo "ADMIN_DEV_LOGIN=$(LOGIN)"; \
-		echo "AUTH_GITHUB_ID="; \
-		echo "AUTH_GITHUB_SECRET="; } > apps/web/.env.local
-	@echo "wrote apps/web/.env.local and made sure .env has ADMIN_SERVICE_TOKEN"
-	@echo "development sign-in is on for $(LOGIN), it only works under make web"
-	@echo "restart make api and make web"
+	@apps/web/admin-env.sh $(LOGIN)
 
 hooks:
 	uv run pre-commit install
