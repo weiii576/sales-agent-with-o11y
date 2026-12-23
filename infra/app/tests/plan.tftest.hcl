@@ -76,3 +76,96 @@ run "the_internet_reaches_the_api_only_on_the_chat_routes" {
     error_message = "HTTP must redirect to HTTPS."
   }
 }
+
+run "internal_and_admin_paths_never_reach_the_api_service" {
+  command = plan
+
+  assert {
+    condition     = alltrue([for pattern in flatten([for condition in aws_lb_listener_rule.public_api.condition : [for path in condition.path_pattern : path.values]]) : !startswith(pattern, "/internal") && !startswith(pattern, "/admin") && !strcontains(pattern, "*") && !strcontains(pattern, "?")])
+    error_message = "The rule that forwards to the API service must name exact paths, none under /internal or /admin."
+  }
+
+  assert {
+    condition     = toset(flatten([for condition in aws_lb_listener_rule.public_api.condition : [for method in condition.http_request_method : method.values]])) == toset(["POST"])
+    error_message = "The API service takes POST requests only from the internet."
+  }
+
+  assert {
+    condition     = toset(flatten([for condition in aws_lb_listener_rule.internal_paths_stay_private.condition : [for path in condition.path_pattern : path.values]])) == toset(["/internal", "/internal/*"])
+    error_message = "The load balancer must answer every path under /internal itself."
+  }
+
+  assert {
+    condition     = aws_lb_listener_rule.internal_paths_stay_private.action[0].type == "fixed-response" && aws_lb_listener_rule.internal_paths_stay_private.action[0].fixed_response[0].status_code == "404"
+    error_message = "A request for /internal from the internet must get a 404 from the load balancer, not from a service."
+  }
+
+  assert {
+    condition     = aws_lb_listener_rule.internal_paths_stay_private.priority < aws_lb_listener_rule.public_api.priority
+    error_message = "The /internal refusal must be evaluated before any forwarding rule."
+  }
+
+  assert {
+    condition     = local.private_flows.web_to_api == { from = "web", to = "api", port = local.ports.api }
+    error_message = "The web tasks must be able to call the API tasks directly inside the VPC."
+  }
+}
+
+run "a_wildcard_can_not_be_made_a_public_api_path" {
+  command = plan
+
+  variables {
+    public_api_paths = ["/api/chat", "/api/*"]
+  }
+
+  expect_failures = [var.public_api_paths]
+}
+
+run "an_internal_path_can_not_be_made_a_public_api_path" {
+  command = plan
+
+  variables {
+    public_api_paths = ["/api/chat", "/internal/admin/cases"]
+  }
+
+  expect_failures = [var.public_api_paths]
+}
+
+run "each_process_gets_only_the_secrets_it_uses" {
+  command = plan
+
+  assert {
+    condition     = toset(local.process_secrets.web) == toset(["ADMIN_GITHUB_USERS", "ADMIN_SERVICE_TOKEN", "AUTH_GITHUB_ID", "AUTH_GITHUB_SECRET", "AUTH_SECRET"])
+    error_message = "The web tasks get the sign-in settings and the service credential, and no model, tracing, GitHub, or database secret."
+  }
+
+  assert {
+    condition     = [for process, names in local.process_secrets : process if contains(names, "ADMIN_SERVICE_TOKEN")] == ["api", "web"]
+    error_message = "Only the web and API tasks may hold the admin service credential."
+  }
+
+  assert {
+    condition     = [for process, names in local.process_secrets : process if length(setintersection(names, ["AUTH_SECRET", "AUTH_GITHUB_ID", "AUTH_GITHUB_SECRET", "ADMIN_GITHUB_USERS"])) > 0] == ["web"]
+    error_message = "Only the web tasks may hold the sign-in settings."
+  }
+
+  assert {
+    condition     = alltrue([for names in values(local.process_secrets) : alltrue([for name in names : contains(keys(local.secret_arns), name)])])
+    error_message = "Every secret a process asks for must be a parameter this project defines."
+  }
+
+  assert {
+    condition     = local.processes.web.environment.AUTH_URL == "https://sales.weiii576.com"
+    error_message = "Auth.js must build the OAuth callback from the public site address."
+  }
+
+  assert {
+    condition     = startswith(local.processes.web.environment.API_ORIGIN, "http://api.") && endswith(local.processes.web.environment.API_ORIGIN, ".internal:8000")
+    error_message = "The web tasks must call the API through its private name, never through the public address."
+  }
+
+  assert {
+    condition     = alltrue([for parameter in aws_ssm_parameter.generated : parameter.type == "SecureString"])
+    error_message = "Generated secrets must be stored encrypted."
+  }
+}

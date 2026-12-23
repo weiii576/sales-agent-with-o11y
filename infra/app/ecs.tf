@@ -4,9 +4,24 @@ locals {
   dump_file            = "/backup/sales.dump"
   dump_url             = "s3://${data.aws_s3_bucket.dumps.bucket}/${module.naming.dump_key}"
 
-  secret_arns = {
+  owner_secret_arns = {
     for variable, name in module.naming.secret_parameters :
     variable => "arn:aws:ssm:${var.region}:${var.aws_account_id}:parameter${name}"
+  }
+
+  generated_secret_arns = {
+    for variable, parameter in aws_ssm_parameter.generated : variable => parameter.arn
+  }
+
+  secret_arns = merge(local.owner_secret_arns, local.generated_secret_arns, {
+    DATABASE_URL = aws_ssm_parameter.database_url.arn
+  })
+
+  process_secrets = {
+    web    = ["ADMIN_GITHUB_USERS", "ADMIN_SERVICE_TOKEN", "AUTH_GITHUB_ID", "AUTH_GITHUB_SECRET", "AUTH_SECRET"]
+    api    = ["ADMIN_SERVICE_TOKEN", "DATABASE_URL", "DEEPINFRA_API_KEY", "LANGSMITH_API_KEY", "USER_ID_SALT"]
+    worker = ["DATABASE_URL", "DEEPINFRA_API_KEY", "LANGSMITH_API_KEY", "GITHUB_TOKEN"]
+    ops    = ["DATABASE_URL", "DEEPINFRA_API_KEY", "LANGSMITH_API_KEY", "GITHUB_TOKEN", "USER_ID_SALT"]
   }
 
   backend_environment = {
@@ -15,10 +30,6 @@ locals {
     GITHUB_REPOSITORY  = var.github_repository
   }
 
-  backend_secrets = merge(local.secret_arns, {
-    DATABASE_URL = aws_ssm_parameter.database_url.arn
-  })
-
   processes = {
     web = {
       image  = "web"
@@ -26,10 +37,11 @@ locals {
       memory = 512
       port   = local.ports.web
       environment = {
-        HOSTNAME   = "0.0.0.0"
-        API_ORIGIN = "http://${aws_service_discovery_service.api.name}.${aws_service_discovery_private_dns_namespace.internal.name}:${local.ports.api}"
+        HOSTNAME           = "0.0.0.0"
+        API_ORIGIN         = "http://${aws_service_discovery_service.api.name}.${aws_service_discovery_private_dns_namespace.internal.name}:${local.ports.api}"
+        AUTH_URL           = "https://${local.site_domain}"
+        LANGSMITH_ENDPOINT = var.langsmith_endpoint
       }
-      secrets = {}
     }
     api = {
       image  = "api"
@@ -39,10 +51,6 @@ locals {
       environment = merge(local.backend_environment, {
         TRUSTED_PROXIES = join(",", aws_subnet.public[*].cidr_block)
       })
-      secrets = {
-        for variable in ["DATABASE_URL", "DEEPINFRA_API_KEY", "LANGSMITH_API_KEY", "USER_ID_SALT"] :
-        variable => local.backend_secrets[variable]
-      }
     }
     worker = {
       image       = "worker"
@@ -50,10 +58,6 @@ locals {
       memory      = 1024
       port        = null
       environment = local.backend_environment
-      secrets = {
-        for variable in ["DATABASE_URL", "DEEPINFRA_API_KEY", "LANGSMITH_API_KEY", "GITHUB_TOKEN"] :
-        variable => local.backend_secrets[variable]
-      }
     }
     ops = {
       image       = "api"
@@ -61,7 +65,6 @@ locals {
       memory      = 1024
       port        = null
       environment = local.backend_environment
-      secrets     = local.backend_secrets
     }
   }
 
@@ -168,7 +171,7 @@ resource "aws_ecs_task_definition" "process" {
       essential    = true
       portMappings = each.value.port == null ? [] : [{ containerPort = each.value.port, protocol = "tcp" }]
       environment  = [for name, value in each.value.environment : { name = name, value = value }]
-      secrets      = [for name, arn in each.value.secrets : { name = name, valueFrom = arn }]
+      secrets      = [for name in local.process_secrets[each.key] : { name = name, valueFrom = local.secret_arns[name] }]
       logConfiguration = {
         logDriver = "awslogs"
         options = {

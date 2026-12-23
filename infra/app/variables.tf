@@ -87,4 +87,9 @@ variable "public_api_paths" {
   type        = list(string)
   default     = ["/api/chat", "/api/feedback", "/api/escalate"]
   description = "The only paths the load balancer sends to the API service."
+
+  validation {
+    condition     = alltrue([for path in var.public_api_paths : can(regex("^/api/[a-z0-9/-]+$", path))])
+    error_message = "Every public API path must be an exact path under /api/ with no wildcard, so /internal and /admin can never be forwarded to the API service."
+  }
 }
