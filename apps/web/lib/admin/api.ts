@@ -1,0 +1,110 @@
+import { z } from "zod";
+
+import type { AdminAccess } from "./access";
+import type {
+  AnswerChange,
+  Answers,
+  CaseDetail,
+  Cases,
+  Overview,
+} from "./schema";
+import {
+  answerChangeSchema,
+  answersSchema,
+  caseDetailSchema,
+  casesSchema,
+  overviewSchema,
+} from "./schema";
+
+export const ADMIN_API_PREFIX = "/internal/admin";
+
+export type AdminFailure =
+  | "not_configured"
+  | "unreachable"
+  | "rejected"
+  | "not_found"
+  | "conflict"
+  | "index_sync_failed"
+  | "malformed"
+  | "failed";
+
+export type AdminResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; failure: AdminFailure };
+
+export type AdminApiConfig = {
+  origin: string;
+  token: string | undefined;
+  fetch: typeof fetch;
+};
+
+export type AdminApi = {
+  overview(admin: AdminAccess): Promise<AdminResult<Overview>>;
+  cases(admin: AdminAccess): Promise<AdminResult<Cases>>;
+  caseDetail(admin: AdminAccess, runId: string): Promise<AdminResult<CaseDetail>>;
+  answers(admin: AdminAccess): Promise<AdminResult<Answers>>;
+  approveAnswer(admin: AdminAccess, answerId: string): Promise<AdminResult<AnswerChange>>;
+  retireAnswer(admin: AdminAccess, answerId: string): Promise<AdminResult<AnswerChange>>;
+};
+
+const FAILURE_BY_STATUS: Readonly<Record<number, AdminFailure>> = {
+  401: "rejected",
+  404: "not_found",
+  409: "conflict",
+  503: "not_configured",
+};
+
+const errorBodySchema = z.object({ detail: z.string() });
+
+async function failureOf(response: Response): Promise<AdminFailure> {
+  if (response.status === 502) {
+    const body = errorBodySchema.safeParse(await response.json().catch(() => null));
+    return body.success && body.data.detail === "index_sync_failed"
+      ? "index_sync_failed"
+      : "failed";
+  }
+  return FAILURE_BY_STATUS[response.status] ?? "failed";
+}
+
+export function createAdminApi(config: AdminApiConfig): AdminApi {
+  async function call<T>(
+    schema: z.ZodType<T>,
+    path: string,
+    body?: unknown,
+  ): Promise<AdminResult<T>> {
+    if (!config.token) return { ok: false, failure: "not_configured" };
+    let response: Response;
+    try {
+      response = await config.fetch(new URL(ADMIN_API_PREFIX + path, config.origin), {
+        method: body === undefined ? "GET" : "POST",
+        headers: {
+          Authorization: `Bearer ${config.token}`,
+          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        cache: "no-store",
+      });
+    } catch {
+      return { ok: false, failure: "unreachable" };
+    }
+    if (!response.ok) return { ok: false, failure: await failureOf(response) };
+    const parsed = schema.safeParse(await response.json().catch(() => null));
+    return parsed.success
+      ? { ok: true, data: parsed.data }
+      : { ok: false, failure: "malformed" };
+  }
+
+  return {
+    overview: () => call(overviewSchema, "/overview"),
+    cases: () => call(casesSchema, "/cases"),
+    caseDetail: (_admin, runId) =>
+      call(caseDetailSchema, `/cases/${encodeURIComponent(runId)}`),
+    answers: () => call(answersSchema, "/answers"),
+    approveAnswer: (admin, answerId) =>
+      call(answerChangeSchema, `/answers/${encodeURIComponent(answerId)}/approve`, {
+        approved_by: admin.login,
+      }),
+    retireAnswer: (_admin, answerId) =>
+      call(answerChangeSchema, `/answers/${encodeURIComponent(answerId)}/retire`, {}),
+  };
+}

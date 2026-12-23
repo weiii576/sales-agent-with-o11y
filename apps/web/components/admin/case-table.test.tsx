@@ -1,0 +1,62 @@
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { fixture } from "@/lib/admin/fixtures";
+import { casesSchema } from "@/lib/admin/schema";
+
+import { CaseTable } from "./case-table";
+
+const NOW = "2026-12-21T02:00:00Z";
+
+afterEach(cleanup);
+
+describe("case table", () => {
+  it("lists each case with its type, state, time in state, and next step", () => {
+    const { cases } = casesSchema.parse(fixture("cases"));
+    render(<CaseTable cases={cases} now={NOW} />);
+
+    const rows = screen.getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(cases.length);
+    const first = within(rows[0]);
+    expect(first.getByText("A 知識缺口")).toBeTruthy();
+    expect(first.getByText("已確認")).toBeTruthy();
+    expect(first.getAllByText("等 make loop 起草修正").length).toBeGreaterThan(0);
+    expect(first.getByRole("link").getAttribute("href")).toBe(
+      "/admin/cases/0194f3a0-0000-7000-8000-000000000001",
+    );
+    const verified = within(rows.find((row) => row.textContent?.includes("已驗證"))!);
+    expect(verified.getAllByText("回歸閘門未通過").length).toBeGreaterThan(0);
+    expect(verified.getByText("10 小時")).toBeTruthy();
+  });
+
+  it.each([
+    ["proposed", "A", "等你核准問答"],
+    ["proposed", "B", "等你合併 PR"],
+    ["approved", "B", "等 make reindex"],
+    ["returned", "B", "等審核者重新審核"],
+    ["ticketed", "D", "已開 issue，知識庫不需要修改"],
+  ])("a %s type %s case says %s", (state, type, summary) => {
+    const { cases } = casesSchema.parse(fixture("cases"));
+    const one = cases.filter((entry) => entry.state === state && entry.failure_type === type);
+    render(<CaseTable cases={one.slice(0, 1)} now={NOW} />);
+    expect(screen.getAllByText(summary).length).toBeGreaterThan(0);
+  });
+
+  it("a verified case whose gates passed says nothing is left to do", () => {
+    const { cases } = casesSchema.parse(fixture("cases"));
+    const verified = cases
+      .filter((entry) => entry.state === "verified")
+      .map((entry) => ({ ...entry, gate_failed: false }));
+    render(<CaseTable cases={verified} now={NOW} />);
+    expect(screen.getAllByText("已完成，不需要動作").length).toBeGreaterThan(0);
+  });
+
+  it("explains how cases appear when there are none", () => {
+    const { cases } = casesSchema.parse(fixture("cases-empty"));
+    render(<CaseTable cases={cases} now={NOW} />);
+
+    expect(screen.getByText("還沒有任何案例")).toBeTruthy();
+    expect(screen.getByText("make loop")).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+});
