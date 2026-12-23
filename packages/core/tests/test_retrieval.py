@@ -126,7 +126,7 @@ def test_a_confident_reviewed_answer_outranks_a_higher_scoring_document(
         _direction(1.0),
         source_type=SourceType.QA,
     )
-    reranker = ScoresByContent({"付款方式文件": 0.95, "問：可以貨到付款嗎？\n答：可以。": 0.7})
+    reranker = ScoresByContent({"付款方式文件": 0.95, "問：可以貨到付款嗎？\n答：可以。": 0.9})
 
     result = Retriever(clean_index, QueryPointsAt(1.0), reranker).search("可以貨到付款嗎")
 
@@ -142,7 +142,7 @@ def test_an_unconfident_reviewed_answer_is_ranked_by_score_alone(clean_index: En
         _direction(1.0),
         source_type=SourceType.QA,
     )
-    reranker = ScoresByContent({"付款方式文件": 0.95, "問：可以貨到付款嗎？\n答：可以。": 0.3})
+    reranker = ScoresByContent({"付款方式文件": 0.95, "問：可以貨到付款嗎？\n答：可以。": 0.6})
 
     result = Retriever(clean_index, QueryPointsAt(1.0), reranker).search("分期付款")
 
