@@ -21,6 +21,8 @@ make web
 
 `make check` 跑 Python 的檢查，`make web-check` 跑聊天頁的 lint、型別檢查、測試與 build。
 
+後台在 `http://localhost:3000/admin`。第一次使用前要先執行 `make admin-env`，步驟寫在下面的「後台」一節。
+
 `contracts/chat-sse/` 放的是後端實際送出的 SSE 事件範例，由後端測試產生。前端測試讀同一批檔案，確認自己解析得了。兩邊格式對不上時測試會失敗。刻意改了事件格式之後，執行 `make sse-fixtures` 重新產生這些檔案，再把它們一起 commit。
 
 ## 偵測與送審
@@ -92,3 +94,69 @@ make loop
 `make eval-retrieval` 會一起讀這些題目，但只有 `evals/retrieval_baseline.json` 的 `pinned` 清單裡的題目會擋 CI。新加入的題目只會列出結果。修正上線之後執行 `make eval-retrieval-baseline`，把它們釘進清單，之後退步就會擋下來。
 
 `sim/planted_failures.yaml` 只記錄當初埋了什麼錯。某個錯修掉了沒有，是在執行當下看文件裡還有沒有那句錯的話，所以修掉一個不會讓測試或 `make eval-agent` 失敗。
+
+## 後台
+
+`/admin` 是看修正迴圈進度與核准問答的地方，只有允許名單內的 GitHub 帳號進得去。聊天頁不受影響，仍然不用登入。
+
+| 頁面 | 內容 |
+| --- | --- |
+| 總覽 | 失敗類型分布、待審積壓、修正前置時間、再發率、各狀態的案例數與目前的 `index_version`。每個數字都寫明是從幾個案例算出來的 |
+| 案例 | 每個案例的失敗類型、狀態、停在這個狀態多久、下一步由誰做。點進去是時間軸、審核者的正確答案、修正的 PR 或 issue、驗證結果、回歸閘門與 trace 連結 |
+| 問答 | 草稿、已核准與已下架的問答。草稿會列出起草時找到的相近內容 |
+
+判定答錯與失敗類型仍然在 LangSmith 的標註佇列做，後台不重做那一段。
+
+在問答頁按「核准」和執行 `make qa-approve` 是同一件事，按「下架」和執行 `make qa-retire` 是同一件事，index 也會同步更新。核准人記的是登入的 GitHub 帳號，畫面上沒有欄位可以改。
+
+### 本機第一次設定
+
+```
+make admin-env LOGIN=<你的 GitHub 帳號>
+```
+
+這個指令做兩件事：在 `.env` 補上 `ADMIN_SERVICE_TOKEN`，並建立 `apps/web/.env.local`。兩個檔案都不會進 git。做完之後重新啟動 `make api` 與 `make web`，再開 `http://localhost:3000/admin`。
+
+還沒有建立 GitHub OAuth App 時，登入頁會出現「開發用登入」的按鈕，按下去就以 `ADMIN_DEV_LOGIN` 寫的帳號登入，畫面右上角會一直標示這是開發用登入。這個按鈕只在 `make web`（`next dev`）出現。`next build` 加 `next start` 的正式版一律忽略 `ADMIN_DEV_LOGIN`，在開發模式簽出的登入狀態拿到正式版也無效。
+
+### 環境變數
+
+| 變數 | 放哪裡 | 用途 |
+| --- | --- | --- |
+| `ADMIN_SERVICE_TOKEN` | API 與網頁兩邊，值要相同，至少 32 個字元 | 網頁的伺服器端呼叫 API 的後台路徑時帶的憑證。API 沒設定時，後台路徑一律回 503 |
+| `AUTH_SECRET` | 網頁 | 簽登入 cookie 用的金鑰。用 `openssl rand -hex 32` 產生 |
+| `ADMIN_GITHUB_LOGINS` | 網頁 | 允許進後台的 GitHub 帳號，用逗號分隔。留空就沒有人進得去 |
+| `AUTH_GITHUB_ID`、`AUTH_GITHUB_SECRET` | 網頁 | GitHub OAuth App 的 client ID 與 client secret |
+| `AUTH_URL` | 網頁，只有正式環境需要 | 網站對外的網址，例如 `https://sales.example.com` |
+| `ADMIN_DEV_LOGIN` | 網頁，只在本機 | 開發用登入的帳號 |
+| `API_ORIGIN` | 網頁 | API 的位址，預設 `http://localhost:8000` |
+
+本機的網頁變數放在 `apps/web/.env.local`，API 的放在專案根目錄的 `.env`。`apps/web/.env.example` 列出網頁用到的每一個變數。
+
+### 建立 GitHub OAuth App
+
+GitHub 的 OAuth App 只能填一個 callback URL，所以本機和正式環境各建一個。
+
+1. 到 GitHub 的 Settings → Developer settings → OAuth Apps，按 New OAuth App。
+2. Homepage URL 填網站的網址。本機是 `http://localhost:3000`，正式環境是網站的 `https://` 網址。
+3. Authorization callback URL 填網站網址加上 `/admin/auth/callback/github`。本機是 `http://localhost:3000/admin/auth/callback/github`。
+4. 不要勾 Enable Device Flow，按 Register application。
+5. 在 App 的頁面按 Generate a new client secret。這個值只會顯示一次。
+6. 把 Client ID 填進 `AUTH_GITHUB_ID`，client secret 填進 `AUTH_GITHUB_SECRET`。本機寫在 `apps/web/.env.local`，正式環境放進密鑰管理服務再注入網頁的容器。
+7. 確認 `ADMIN_GITHUB_LOGINS` 有你的帳號。正式環境另外設定 `AUTH_URL`。
+8. 重新啟動網頁，登入頁會出現「用 GitHub 登入」。本機可以把 `ADMIN_DEV_LOGIN` 那一行刪掉。
+
+登入只讀取 GitHub 帳號的基本資料，用來比對允許名單。不需要任何 repo 權限。
+
+### 存取控制怎麼分工
+
+- 瀏覽器只連網頁自己的網域。`/admin` 底下每個請求都先檢查登入狀態與允許名單，沒通過就導向登入頁，改資料的請求直接回 401 或 403。
+- 後台的資料由 Next.js 的伺服器端向 API 拿。API 的後台路徑全部在 `/internal/admin/` 底下，要帶 `ADMIN_SERVICE_TOKEN` 才會回應。瀏覽器拿不到這個憑證，也不會直接呼叫這些路徑。
+- 對外的負載平衡器只該把 `/api/chat`、`/api/feedback`、`/api/escalate` 轉給 API。`/internal/` 開頭的路徑不要對外開放。
+- 登入用的路徑在 `/admin/auth/` 底下，不在 `/api/` 底下，所以把 `/api/*` 轉給 API 的規則不會攔走它。
+- 核准與下架走 Next.js 的 server action，只接受 POST，並且會比對請求的來源網域。登入 cookie 是 `SameSite=Lax`。
+- API 回給後台的文字會先遮蔽電話與 email。
+
+### 後台的資料格式
+
+`contracts/admin/` 放的是 API 後台路徑實際回傳的 JSON，由 `apps/api/tests/test_admin_api.py` 產生。前端測試用 `apps/web/lib/admin/schema.ts` 的 zod schema 解析同一批檔案。任何一邊改了欄位而另一邊沒改，測試會失敗。刻意改了格式之後，執行 `make admin-fixtures` 重新產生，再一起 commit。
