@@ -12,7 +12,7 @@ class RetrievalConfig:
     use_reranker: bool = True
     candidate_count: int = 30
     result_count: int = 5
-    answer_priority_threshold: float = 0.5
+    answer_priority_threshold: float = 0.8
 
 
 @dataclass(frozen=True)
