@@ -1,0 +1,41 @@
+{
+  "run_id": "0194f3a0-0000-7000-8000-000000000005",
+  "failure_type": "B",
+  "state": "approved",
+  "state_since": "2026-12-20T13:00:00Z",
+  "question": "請問耳機類商品的保固期限有多長？",
+  "next_step": "owner_reindexes",
+  "gate_failed": false,
+  "revision": 1,
+  "correction": "耳機類產品保固 18 個月。",
+  "expected_doc": null,
+  "trace_url": "https://aws.smith.langchain.com/o/00000000-0000-4000-8000-0000000000aa/projects/p/00000000-0000-4000-8000-0000000000bb/r/0194f3a0-0000-7000-8000-000000000005?trace_id=0194f3a0-0000-7000-8000-000000000005",
+  "cited_doc_ids": [],
+  "flagged_at": null,
+  "reviewed_at": "2026-12-20T06:55:00Z",
+  "timeline": [
+    {
+      "state": "confirmed",
+      "at": "2026-12-20T07:00:00Z"
+    },
+    {
+      "state": "proposed",
+      "at": "2026-12-20T07:30:00Z"
+    },
+    {
+      "state": "approved",
+      "at": "2026-12-20T13:00:00Z"
+    }
+  ],
+  "target": {
+    "kind": "document",
+    "doc_id": "kb/policies/warranty-earphones.md",
+    "old_text": "耳機類產品保固 12 個月。",
+    "new_text": "耳機類產品保固 18 個月。",
+    "pull_request_url": "https://github.com/weiii576/sales-agent-with-o11y/pull/12"
+  },
+  "regression_pull_request_url": null,
+  "verification": null,
+  "gates": [],
+  "returned_reason": null
+}

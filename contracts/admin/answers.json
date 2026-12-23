@@ -1,0 +1,56 @@
+{
+  "answers": [
+    {
+      "id": "0194f3a0-0000-7000-8000-000000000103",
+      "status": "retired",
+      "question_variants": [
+        "門市營業時間？"
+      ],
+      "answer": "沒有實體門市。",
+      "possible_duplicates": [],
+      "source_case_run_id": null,
+      "created_by": "weiii576",
+      "created_at": "2026-12-20T02:00:00Z",
+      "approved_by": null,
+      "approved_at": null,
+      "updated_at": "2026-12-20T03:00:00Z"
+    },
+    {
+      "id": "0194f3a0-0000-7000-8000-000000000102",
+      "status": "approved",
+      "question_variants": [
+        "可以開三聯式發票嗎？"
+      ],
+      "answer": "可以，結帳時填寫統一編號。",
+      "possible_duplicates": [],
+      "source_case_run_id": "0194f3a0-0000-7000-8000-000000000004",
+      "created_by": "bridge",
+      "created_at": "2026-12-20T08:30:00Z",
+      "approved_by": "weiii576",
+      "approved_at": "2026-12-20T12:00:00Z",
+      "updated_at": "2026-12-20T12:00:00Z"
+    },
+    {
+      "id": "0194f3a0-0000-7000-8000-000000000101",
+      "status": "draft",
+      "question_variants": [
+        "可以貨到付款嗎？",
+        "請問訂單可以選擇宅配貨到付款嗎？"
+      ],
+      "answer": "單筆訂單 10,000 元以下可選擇宅配貨到付款，洽 [電話已遮蔽]。",
+      "possible_duplicates": [
+        {
+          "doc_id": "kb/policies/payment.md",
+          "score": 0.812,
+          "excerpt": "付款方式｜信用卡\n接受信用卡一次付清與分期。"
+        }
+      ],
+      "source_case_run_id": "0194f3a0-0000-7000-8000-000000000002",
+      "created_by": "bridge",
+      "created_at": "2026-12-20T10:30:00Z",
+      "approved_by": null,
+      "approved_at": null,
+      "updated_at": "2026-12-20T10:30:00Z"
+    }
+  ]
+}

@@ -23,6 +23,7 @@ from sales_core.feedback.signals import (
 )
 from sales_core.settings import Settings
 
+from sales_api.admin import create_admin_router
 from sales_api.background import BackgroundJobs
 from sales_api.events import (
     ChatEvent,
@@ -56,6 +57,7 @@ def create_app(
             await jobs.drain()
 
     app = FastAPI(title="sales-agent", lifespan=lifespan)
+    app.include_router(create_admin_router(resolved))
 
     def get_services(request: Request) -> Services:
         opened: Services = request.app.state.services

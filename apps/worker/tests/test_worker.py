@@ -4,6 +4,7 @@ import uuid
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import procrastinate
 import pytest
@@ -21,6 +22,7 @@ from sales_core.detection.store import DetectionStore
 from sales_core.detection.task import JudgeTask
 from sales_core.feedback.signals import SignalKey
 from sales_core.feedback.turns import TurnLog
+from sales_core.fixes.answers import AnswerIndex
 from sales_core.fixes.loop import LoopReport
 from sales_core.judging.judges import JUDGES, JudgedTurn
 from sales_core.retrieval.search import Retriever
@@ -247,6 +249,7 @@ async def _services(rig: Rig, model: ScriptedChatModel) -> AsyncIterator[Service
         turn_log=TurnLog(rig.engine, embedder, rig.settings.rephrase_similarity_threshold),
         feedback=rig.sink,
         jobs=rig.jobs,
+        answers=AnswerIndex(rig.engine, embedder, Path("kb"), "test"),
     )
 
 

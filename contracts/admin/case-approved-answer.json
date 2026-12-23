@@ -1,0 +1,38 @@
+{
+  "run_id": "0194f3a0-0000-7000-8000-000000000004",
+  "failure_type": "A",
+  "state": "approved",
+  "state_since": "2026-12-20T12:00:00Z",
+  "question": "請問可以開立三聯式發票嗎？",
+  "next_step": "loop_confirms_index",
+  "gate_failed": false,
+  "revision": 1,
+  "correction": "可以，結帳時填寫統一編號。",
+  "expected_doc": null,
+  "trace_url": "https://aws.smith.langchain.com/o/00000000-0000-4000-8000-0000000000aa/projects/p/00000000-0000-4000-8000-0000000000bb/r/0194f3a0-0000-7000-8000-000000000004?trace_id=0194f3a0-0000-7000-8000-000000000004",
+  "cited_doc_ids": [],
+  "flagged_at": null,
+  "reviewed_at": "2026-12-20T07:55:00Z",
+  "timeline": [
+    {
+      "state": "confirmed",
+      "at": "2026-12-20T08:00:00Z"
+    },
+    {
+      "state": "proposed",
+      "at": "2026-12-20T08:30:00Z"
+    },
+    {
+      "state": "approved",
+      "at": "2026-12-20T12:00:00Z"
+    }
+  ],
+  "target": {
+    "kind": "answer",
+    "answer_id": "0194f3a0-0000-7000-8000-000000000102"
+  },
+  "regression_pull_request_url": null,
+  "verification": null,
+  "gates": [],
+  "returned_reason": null
+}

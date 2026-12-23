@@ -1,5 +1,6 @@
 import uuid
 from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
@@ -38,6 +39,20 @@ _STEP_COLUMN = {
 
 class StaleCaseError(RuntimeError):
     pass
+
+
+@dataclass(frozen=True)
+class CaseRecord:
+    case: ReviewCase
+    flagged_at: datetime | None
+    reviewed_at: datetime
+    reached_at: dict[CaseState, datetime]
+    gates: tuple[dict[str, Any], ...]
+    regression_pull_request_url: str | None
+
+    @property
+    def state_since(self) -> datetime:
+        return self.reached_at[self.case.state]
 
 
 def _fix(row: Row[Any]) -> FixTarget:
@@ -81,6 +96,18 @@ def _case(row: Row[Any]) -> ReviewCase:
         cited_doc_ids=tuple(row.cited_doc_ids),
         question=row.question,
         progress=_progress(row),
+    )
+
+
+def _record(row: Row[Any]) -> CaseRecord:
+    reached = {state: getattr(row, column.key) for state, column in _STEP_COLUMN.items()}
+    return CaseRecord(
+        case=_case(row),
+        flagged_at=row.flagged_at,
+        reviewed_at=row.reviewed_at,
+        reached_at={state: at for state, at in reached.items() if at is not None},
+        gates=tuple(row.gates or ()),
+        regression_pull_request_url=row.regression_pull_request_url,
     )
 
 
@@ -152,6 +179,22 @@ class ReviewCaseStore:
                 select(ReviewCaseRow).order_by(ReviewCaseRow.confirmed_at, ReviewCaseRow.run_id)
             ).all()
         return [_case(row) for row in rows]
+
+    def records(self) -> list[CaseRecord]:
+        with self._engine.connect() as connection:
+            rows = connection.execute(
+                select(ReviewCaseRow).order_by(
+                    ReviewCaseRow.confirmed_at.desc(), ReviewCaseRow.run_id
+                )
+            ).all()
+        return [_record(row) for row in rows]
+
+    def record(self, run_id: uuid.UUID) -> CaseRecord | None:
+        with self._engine.connect() as connection:
+            row = connection.execute(
+                select(ReviewCaseRow).where(ReviewCaseRow.run_id == run_id)
+            ).first()
+        return None if row is None else _record(row)
 
     def open(
         self,

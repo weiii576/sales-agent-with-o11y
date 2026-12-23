@@ -1,0 +1,76 @@
+{
+  "run_id": "0194f3a0-0000-7000-8000-000000000007",
+  "failure_type": "B",
+  "state": "verified",
+  "state_since": "2026-12-20T16:00:00Z",
+  "question": "請問耳機類商品的保固期限有多長？",
+  "next_step": null,
+  "gate_failed": true,
+  "revision": 1,
+  "correction": "耳機類產品保固 18 個月。",
+  "expected_doc": "kb/policies/warranty-earphones.md",
+  "trace_url": "https://aws.smith.langchain.com/o/00000000-0000-4000-8000-0000000000aa/projects/p/00000000-0000-4000-8000-0000000000bb/r/0194f3a0-0000-7000-8000-000000000007?trace_id=0194f3a0-0000-7000-8000-000000000007",
+  "cited_doc_ids": [
+    "kb/policies/warranty-earphones.md"
+  ],
+  "flagged_at": "2026-12-20T04:00:00Z",
+  "reviewed_at": "2026-12-20T04:55:00Z",
+  "timeline": [
+    {
+      "state": "confirmed",
+      "at": "2026-12-20T05:00:00Z"
+    },
+    {
+      "state": "proposed",
+      "at": "2026-12-20T05:30:00Z"
+    },
+    {
+      "state": "approved",
+      "at": "2026-12-20T15:00:00Z"
+    },
+    {
+      "state": "indexed",
+      "at": "2026-12-20T15:30:00Z"
+    },
+    {
+      "state": "verified",
+      "at": "2026-12-20T16:00:00Z"
+    }
+  ],
+  "target": {
+    "kind": "document",
+    "doc_id": "kb/policies/warranty-earphones.md",
+    "old_text": "耳機類產品保固 12 個月。",
+    "new_text": "耳機類產品保固 18 個月。",
+    "pull_request_url": "https://github.com/weiii576/sales-agent-with-o11y/pull/12"
+  },
+  "regression_pull_request_url": "https://github.com/weiii576/sales-agent-with-o11y/pull/12",
+  "verification": {
+    "passed": true,
+    "retrieval_passed": true,
+    "correctness_passed": true,
+    "correctness_reason": "回覆指出保固 18 個月，與正確答案一致。",
+    "question": "請問耳機類商品的保固期限有多長？",
+    "answer": "耳機類產品保固 18 個月。",
+    "expected_doc_id": "kb/policies/warranty-earphones.md",
+    "retrieved_doc_ids": [
+      "kb/policies/warranty-earphones.md",
+      "kb/policies/returns.md"
+    ],
+    "judge_model": "Qwen/Qwen4-Max",
+    "index_version": 3
+  },
+  "gates": [
+    {
+      "name": "retrieval",
+      "passed": true,
+      "summary": "no regression: top 1 82, top 5 83 of 84"
+    },
+    {
+      "name": "agent",
+      "passed": false,
+      "summary": "regression: 33 of 37, baseline minimum 34"
+    }
+  ],
+  "returned_reason": null
+}

@@ -34,8 +34,15 @@ class Settings(BaseSettings):
     user_id_salt: SecretStr = SecretStr("local-development")
     rephrase_similarity_threshold: float = Field(default=0.87, ge=0, le=1)
     chat_requests_per_minute: int = Field(default=20, ge=1)
+    admin_service_token: SecretStr | None = Field(default=None, min_length=32)
 
-    @field_validator("deepinfra_api_key", "langsmith_api_key", "github_token", mode="before")
+    @field_validator(
+        "deepinfra_api_key",
+        "langsmith_api_key",
+        "github_token",
+        "admin_service_token",
+        mode="before",
+    )
     @classmethod
     def _empty_key_is_missing(cls, value: object) -> object:
         return None if value == "" else value
