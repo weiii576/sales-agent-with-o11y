@@ -339,6 +339,56 @@ def test_chat_is_rate_limited_per_client(harness: Harness) -> None:
     assert health.status_code == 200
 
 
+LOAD_BALANCER = ("10.42.0.9", 50000)
+VISITOR = "203.0.113.5"
+
+
+def _chat_statuses(
+    harness: Harness, peer: tuple[str, int], trusted_proxies: str, forwarded_for: list[str]
+) -> list[int]:
+    settings = harness.settings.model_copy(
+        update={"chat_requests_per_minute": 1, "trusted_proxies": trusted_proxies}
+    )
+    model = ScriptedChatModel(replies=[AIMessage("您好。") for _ in forwarded_for], verdicts=[])
+    with TestClient(create_app(settings, harness.services(model)), client=peer) as client:
+        return [
+            client.post(
+                "/api/chat", json={"message": "嗨"}, headers={"X-Forwarded-For": header}
+            ).status_code
+            for header in forwarded_for
+        ]
+
+
+def test_visitors_behind_a_trusted_proxy_are_limited_separately(harness: Harness) -> None:
+    statuses = _chat_statuses(
+        harness, LOAD_BALANCER, "10.42.0.0/24", [VISITOR, "203.0.113.6", VISITOR]
+    )
+
+    assert statuses == [200, 200, 429]
+
+
+def test_address_a_visitor_puts_in_front_of_the_proxy_entry_is_ignored(harness: Harness) -> None:
+    statuses = _chat_statuses(
+        harness, LOAD_BALANCER, "10.42.0.0/24", [f"1.1.1.1, {VISITOR}", f"2.2.2.2, {VISITOR}"]
+    )
+
+    assert statuses == [200, 429]
+
+
+def test_forwarded_address_from_an_untrusted_peer_is_ignored(harness: Harness) -> None:
+    statuses = _chat_statuses(
+        harness, ("198.51.100.7", 50000), "10.42.0.0/24", ["203.0.113.5", "203.0.113.6"]
+    )
+
+    assert statuses == [200, 429]
+
+
+def test_forwarded_address_is_ignored_when_no_proxy_is_trusted(harness: Harness) -> None:
+    statuses = _chat_statuses(harness, LOAD_BALANCER, "", ["203.0.113.5", "203.0.113.6"])
+
+    assert statuses == [200, 429]
+
+
 SSE_FIXTURES = Path(__file__).resolve().parents[3] / "contracts" / "chat-sse"
 FIXTURE_THREAD_ID = "0194f3a0-0000-7000-8000-0000000000aa"
 FIXTURE_RUN_ID = uuid.UUID("0194f3a0-0000-7000-8000-000000000001")
