@@ -169,3 +169,65 @@ run "each_process_gets_only_the_secrets_it_uses" {
     error_message = "Generated secrets must be stored encrypted."
   }
 }
+
+run "a_failed_rollout_keeps_the_previous_version_serving" {
+  command = plan
+
+  assert {
+    condition     = alltrue([for service in aws_ecs_service.process : service.deployment_circuit_breaker[0].enable && service.deployment_circuit_breaker[0].rollback])
+    error_message = "Every service must stop a rollout whose tasks do not start and return to the version that ran before."
+  }
+
+  assert {
+    condition     = alltrue([for service in aws_ecs_service.process : service.deployment_minimum_healthy_percent == 100 && service.deployment_maximum_percent == 200])
+    error_message = "A rollout must start the new task before it stops the old one, so one healthy task serves at all times."
+  }
+
+  assert {
+    condition     = alltrue([for name, service in aws_ecs_service.process : service.health_check_grace_period_seconds == 60 if local.services[name].load_balanced])
+    error_message = "A load balanced service must give a new task one minute to start before health checks count against it."
+  }
+
+  assert {
+    condition     = alltrue([for group in aws_lb_target_group.service : group.health_check[0].matcher == "200" && group.health_check[0].healthy_threshold == 2])
+    error_message = "The load balancer must send requests to a new task only after it answered two health checks with 200."
+  }
+
+  assert {
+    condition     = alltrue([for group in aws_lb_target_group.service : tonumber(group.deregistration_delay) == 30])
+    error_message = "An old task must get thirty seconds to finish the answers it is streaming before it is stopped."
+  }
+}
+
+run "the_deploy_scripts_address_what_this_stack_creates" {
+  command = plan
+
+  variables {
+    scripts = jsondecode(file("../deploy-names.json"))
+  }
+
+  assert {
+    condition     = toset(keys(aws_ecs_service.process)) == toset(var.scripts.services)
+    error_message = "infra/deploy-names.json must list exactly the services this stack creates."
+  }
+
+  assert {
+    condition     = aws_ecs_cluster.main.name == var.scripts.cluster
+    error_message = "infra/deploy-names.json names another cluster."
+  }
+
+  assert {
+    condition     = { for task, definition in merge(aws_ecs_task_definition.process, aws_ecs_task_definition.database) : task => definition.family if !contains(var.scripts.services, task) } == var.scripts.task_families
+    error_message = "infra/deploy-names.json must list exactly the one-off task definitions this stack creates."
+  }
+
+  assert {
+    condition     = local.services[var.scripts.service_whose_network_one_off_tasks_share].security_group == "jobs" && !local.services[var.scripts.service_whose_network_one_off_tasks_share].load_balanced
+    error_message = "One-off tasks borrow the network of a service. That service must be in the jobs security group, which reaches the database and is reached by nothing."
+  }
+
+  assert {
+    condition     = output.url == var.scripts.url
+    error_message = "The smoke checks must call the address this stack serves."
+  }
+}

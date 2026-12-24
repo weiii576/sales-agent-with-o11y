@@ -152,7 +152,7 @@ resource "aws_service_discovery_service" "api" {
 
 resource "aws_ecs_task_definition" "process" {
   for_each                 = local.processes
-  family                   = "${module.naming.prefix}-${each.key}"
+  family                   = module.naming.task_families[each.key]
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = each.value.cpu
@@ -186,7 +186,7 @@ resource "aws_ecs_task_definition" "process" {
 
 resource "aws_ecs_task_definition" "database" {
   for_each                 = local.database_tasks
-  family                   = "${module.naming.prefix}-${each.key}"
+  family                   = module.naming.task_families[each.key]
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = 256
@@ -226,15 +226,17 @@ resource "aws_ecs_task_definition" "database" {
 }
 
 resource "aws_ecs_service" "process" {
-  for_each                          = local.services
-  name                              = each.key
-  cluster                           = aws_ecs_cluster.main.id
-  task_definition                   = aws_ecs_task_definition.process[each.key].arn
-  desired_count                     = var.service_desired_count
-  launch_type                       = "FARGATE"
-  platform_version                  = "LATEST"
-  health_check_grace_period_seconds = each.value.load_balanced ? 60 : null
-  depends_on                        = [aws_lb_listener_rule.public_api, aws_route_table_association.private]
+  for_each                           = local.services
+  name                               = each.key
+  cluster                            = aws_ecs_cluster.main.id
+  task_definition                    = aws_ecs_task_definition.process[each.key].arn
+  desired_count                      = var.service_desired_count
+  launch_type                        = "FARGATE"
+  platform_version                   = "LATEST"
+  health_check_grace_period_seconds  = each.value.load_balanced ? 60 : null
+  deployment_minimum_healthy_percent = 100
+  deployment_maximum_percent         = 200
+  depends_on                         = [aws_lb_listener_rule.public_api, aws_route_table_association.private]
 
   deployment_circuit_breaker {
     enable   = true
