@@ -48,6 +48,7 @@ class CaseRecord:
     flagged_at: datetime | None
     reviewed_at: datetime
     reached_at: dict[CaseState, datetime]
+    waits_for_github: bool
     gates: tuple[dict[str, Any], ...]
     regression_pull_request_url: str | None
 
@@ -109,6 +110,7 @@ def _record(row: Row[Any], review: RecordedReview) -> CaseRecord:
         flagged_at=row.flagged_at,
         reviewed_at=row.reviewed_at,
         reached_at={state: at for state, at in reached.items() if at is not None},
+        waits_for_github=row.waits_for_github,
         gates=tuple(row.gates or ()),
         regression_pull_request_url=row.regression_pull_request_url,
     )
@@ -248,6 +250,7 @@ class ReviewCaseStore:
                 reviewed_at=review.reviewed_at,
                 simulated_review=review.simulated,
                 confirmed_at=func.now(),
+                waits_for_github=False,
                 document_edit=null(),
                 qa_entry_id=None,
                 pull_request_url=None,
@@ -282,11 +285,24 @@ class ReviewCaseStore:
                 simulated_review=review.simulated,
                 returned_reason=reason,
                 returned_at=func.now(),
+                waits_for_github=False,
                 document_edit=null(),
             )
         )
         with self._engine.begin() as connection:
             return connection.execute(statement).rowcount == 1
+
+    def mark_waiting_for_github(self, case: ReviewCase) -> None:
+        with self._engine.begin() as connection:
+            connection.execute(
+                update(ReviewCaseRow)
+                .where(
+                    ReviewCaseRow.run_id == case.run_id,
+                    ReviewCaseRow.state == case.state,
+                    ReviewCaseRow.revision == case.revision,
+                )
+                .values(waits_for_github=True)
+            )
 
     def save_question(self, case: ReviewCase, question: str) -> None:
         with self._engine.begin() as connection:
@@ -312,6 +328,7 @@ class ReviewCaseStore:
         values = _progress_columns(after.progress)
         if after.state is not before.state:
             values["state"] = after.state
+            values["waits_for_github"] = False
             values[_STEP_COLUMN[after.state].key] = at or func.now()
         statement = (
             update(ReviewCaseRow)

@@ -73,13 +73,13 @@ type AnswerStatuses = Mapping[uuid.UUID, QaStatus]
 
 
 def next_step(
-    case: ReviewCase, answer_statuses: AnswerStatuses, github_configured: bool
+    case: ReviewCase, answer_statuses: AnswerStatuses, waits_for_github: bool
 ) -> NextStep | None:
+    if waits_for_github:
+        return NextStep.OWNER_SETS_GITHUB_TOKEN
     match case.progress:
         case Confirmed():
-            if case.failure_type is FailureType.KNOWLEDGE_GAP or github_configured:
-                return NextStep.LOOP_DRAFTS_FIX
-            return NextStep.OWNER_SETS_GITHUB_TOKEN
+            return NextStep.LOOP_DRAFTS_FIX
         case Proposed(fix=fix):
             if isinstance(fix, DocumentFix):
                 return NextStep.OWNER_MERGES_PULL_REQUEST
@@ -254,9 +254,7 @@ def overview_view(
     )
 
 
-def _summary_fields(
-    record: CaseRecord, answer_statuses: AnswerStatuses, github_configured: bool
-) -> dict[str, object]:
+def _summary_fields(record: CaseRecord, answer_statuses: AnswerStatuses) -> dict[str, object]:
     case = record.case
     return {
         "run_id": case.run_id,
@@ -264,7 +262,7 @@ def _summary_fields(
         "state": case.state,
         "state_since": record.state_since,
         "question": case.question,
-        "next_step": next_step(case, answer_statuses, github_configured),
+        "next_step": next_step(case, answer_statuses, record.waits_for_github),
         "gate_failed": any(not gate["passed"] for gate in record.gates),
         "simulated_review": case.simulated_review,
         "review_source": record.review.source,
@@ -273,12 +271,8 @@ def _summary_fields(
     }
 
 
-def case_summary_view(
-    record: CaseRecord, answer_statuses: AnswerStatuses, github_configured: bool
-) -> CaseSummaryView:
-    return CaseSummaryView.model_validate(
-        _summary_fields(record, answer_statuses, github_configured)
-    )
+def case_summary_view(record: CaseRecord, answer_statuses: AnswerStatuses) -> CaseSummaryView:
+    return CaseSummaryView.model_validate(_summary_fields(record, answer_statuses))
 
 
 def _fix_view(fix: FixTarget) -> AnswerTargetView | DocumentTargetView:
@@ -321,14 +315,12 @@ def _verification_view(verification: Verification | None) -> VerificationView | 
     )
 
 
-def case_detail_view(
-    record: CaseRecord, answer_statuses: AnswerStatuses, github_configured: bool
-) -> CaseDetailView:
+def case_detail_view(record: CaseRecord, answer_statuses: AnswerStatuses) -> CaseDetailView:
     case = record.case
     progress = case.progress
     return CaseDetailView.model_validate(
         {
-            **_summary_fields(record, answer_statuses, github_configured),
+            **_summary_fields(record, answer_statuses),
             "revision": case.revision,
             "correction": case.correction,
             "expected_doc": case.expected_doc,

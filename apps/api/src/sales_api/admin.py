@@ -130,7 +130,6 @@ def create_admin_router(settings: Settings) -> APIRouter:
     Index = Annotated[AnswerIndex, Depends(answer_index)]
     Database = Annotated[Engine, Depends(engine)]
     Traces = Annotated[Tracing | None, Depends(tracing)]
-    github_configured = settings.github_token is not None
     router = APIRouter(
         prefix=ADMIN_PREFIX,
         dependencies=[Depends(refuse_proxied_request), Depends(require_service_credential)],
@@ -166,7 +165,7 @@ def create_admin_router(settings: Settings) -> APIRouter:
         answer_statuses = _answer_statuses(database)
         return CasesView(
             cases=[
-                case_summary_view(record, answer_statuses, github_configured)
+                case_summary_view(record, answer_statuses)
                 for record in ReviewCaseStore(database).records()
             ]
         )
@@ -176,7 +175,7 @@ def create_admin_router(settings: Settings) -> APIRouter:
         record = ReviewCaseStore(database).record(run_id)
         if record is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "there is no such case")
-        return case_detail_view(record, _answer_statuses(database), github_configured)
+        return case_detail_view(record, _answer_statuses(database))
 
     @router.get("/reviews")
     def reviews(database: Database) -> ReviewQueueView:

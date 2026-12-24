@@ -1049,6 +1049,11 @@ def test_without_github_a_gap_is_drafted_and_the_other_types_wait_as_confirmed_c
     assert "waits for GITHUB_TOKEN to open the pull request" in waiting[str(content_error)]
     assert "waits for GITHUB_TOKEN to open the engineering issue" in waiting[str(generation_error)]
     assert bench.forge.pull_requests == {} and bench.forge.issues == []
+    assert {
+        run_id: record.waits_for_github
+        for run_id in (gap, content_error, generation_error)
+        if (record := bench.store.record(run_id)) is not None
+    } == {gap: False, content_error: True, generation_error: True}
 
 
 def test_knowledge_gap_reaches_verified_with_neither_langsmith_nor_github(bench: Bench) -> None:
@@ -1082,6 +1087,8 @@ def test_case_waiting_for_github_moves_once_the_loop_has_a_forge(bench: Bench) -
     bench.loop().run()
 
     assert bench.state(run_id) is CaseState.TICKETED
+    ticketed = bench.store.record(run_id)
+    assert ticketed is not None and ticketed.waits_for_github is False
 
 
 def test_importing_the_same_langsmith_review_twice_records_it_once(bench: Bench) -> None:

@@ -263,6 +263,8 @@ class FixLoop:
         while not case.is_waiting_or_done:
             moved = self._step(case)
             if moved is None:
+                if self._forge is None and _needs_forge(case):
+                    self._store.mark_waiting_for_github(case)
                 report.waiting.append(
                     f"{case.run_id}  {case.state.value}, {_waits_for(case, self._forge)}"
                 )
@@ -518,6 +520,16 @@ class FixLoop:
 
 
 NEEDS_GITHUB = "waits for GITHUB_TOKEN"
+
+
+def _needs_forge(case: ReviewCase) -> bool:
+    match case.progress:
+        case Confirmed():
+            return True
+        case Proposed(fix=DocumentFix()) | Approved(fix=DocumentFix()):
+            return True
+        case _:
+            return False
 
 
 def _waits_for(case: ReviewCase, forge: Forge | None) -> str:

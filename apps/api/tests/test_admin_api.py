@@ -321,7 +321,6 @@ class AdminBench:
     kb_dir: Path
     answer_engine: Engine | None = None
     tracing: Tracing | None = None
-    github_token: str | None = "github-token-for-tests"
     jobs: RecordingDetectionJobs = field(default_factory=RecordingDetectionJobs)
     reranker: ScoresByContent = field(default_factory=lambda: ScoresByContent({}))
 
@@ -359,9 +358,7 @@ class AdminBench:
         authorized: bool = True,
         raise_server_exceptions: bool = True,
     ) -> TestClient:
-        settings = Settings(
-            _env_file=None, admin_service_token=token, github_token=self.github_token
-        )
+        settings = Settings(_env_file=None, admin_service_token=token)
         client = TestClient(
             create_app(settings, self.services()),
             raise_server_exceptions=raise_server_exceptions,
@@ -1364,12 +1361,15 @@ def test_reviewing_again_follows_the_latest_review(bench: AdminBench) -> None:
     assert case["returned_reason"] == "the latest review says the answer is not wrong"
 
 
-def test_case_that_needs_github_says_so_when_the_api_has_no_token(bench: AdminBench) -> None:
+def test_case_the_loop_left_waiting_for_a_github_token_says_so(bench: AdminBench) -> None:
     _seed_review_turns(bench)
-    bench.github_token = None
+    store = ReviewCaseStore(bench.engine)
     with bench.client() as client:
         client.post(f"{ADMIN_PREFIX}/reviews/{GAP_TURN}", json=_wrong("D"))
-        client.post(f"{ADMIN_PREFIX}/reviews/{MIXED_TURN}", json=_wrong("A", correction="24"))
+        client.post(f"{ADMIN_PREFIX}/reviews/{MIXED_TURN}", json=_wrong("D"))
+        blocked = store.get(GAP_TURN)
+        assert blocked is not None
+        store.mark_waiting_for_github(blocked)
         waits = {
             case["run_id"]: case["next_step"]
             for case in client.get(f"{ADMIN_PREFIX}/cases").json()["cases"]

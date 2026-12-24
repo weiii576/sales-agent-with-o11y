@@ -118,6 +118,10 @@ def upgrade() -> None:
     op.add_column("turns", sa.Column("evidence", postgresql.JSONB()))
     op.alter_column("review_cases", "trace_url", nullable=True)
     op.add_column("review_cases", sa.Column("review_id", sa.Uuid()))
+    op.add_column(
+        "review_cases",
+        sa.Column("waits_for_github", sa.Boolean(), server_default="false", nullable=False),
+    )
     op.execute(BACKFILL_REVIEWS_FROM_CASES)
     op.execute(
         "UPDATE review_cases SET review_id = reviews.id FROM reviews "
@@ -136,6 +140,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_constraint("fk_review_cases_review", "review_cases", type_="foreignkey")
+    op.drop_column("review_cases", "waits_for_github")
     op.drop_column("review_cases", "review_id")
     op.execute("UPDATE review_cases SET trace_url = '' WHERE trace_url IS NULL")
     op.alter_column("review_cases", "trace_url", nullable=False)

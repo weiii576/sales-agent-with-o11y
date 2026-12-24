@@ -326,6 +326,7 @@ class ReviewCaseRow(Base):
     review_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("reviews.id", name="fk_review_cases_review")
     )
+    waits_for_github: Mapped[bool] = mapped_column(Boolean, server_default="false")
     document_edit: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     qa_entry_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     pull_request_url: Mapped[str | None] = mapped_column(Text)
