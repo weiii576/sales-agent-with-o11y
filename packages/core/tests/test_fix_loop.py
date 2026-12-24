@@ -1051,6 +1051,28 @@ def test_without_github_a_gap_is_drafted_and_the_other_types_wait_as_confirmed_c
     assert bench.forge.pull_requests == {} and bench.forge.issues == []
 
 
+def test_knowledge_gap_reaches_verified_with_neither_langsmith_nor_github(bench: Bench) -> None:
+    bench.drafting = ScriptedJsonModel(
+        {
+            QUESTION_PROMPT: _question(COD_QUESTION),
+            CONTRADICTION_PROMPT: NO_CONTRADICTION,
+            ANSWER_PROMPT: COD_ANSWER,
+        }
+    )
+    run_id = bench.turn(CUSTOMER_COD)
+    bench.console_review(run_id, FailureType.KNOWLEDGE_GAP, COD_TRUTH)
+    bench.script_verification_answer("可以，10,000 元以下可貨到付款，加收 30 元 [K1]。")
+    bench.loop(langsmith=False, github=False).run()
+    (entry,) = bench.answers()
+
+    approve_answer(bench.answer_index, entry.id, REVIEWER)
+    report = bench.loop(langsmith=False, github=False).run()
+
+    assert bench.state(run_id) is CaseState.VERIFIED
+    assert report.errors == []
+    assert bench.forge.pull_requests == {}
+
+
 def test_case_waiting_for_github_moves_once_the_loop_has_a_forge(bench: Bench) -> None:
     run_id = bench.turn()
     bench.console_review(run_id, FailureType.GENERATION_ERROR)
@@ -1316,6 +1338,27 @@ def test_mirroring_a_not_wrong_review_removes_what_an_earlier_review_mirrored() 
     assert corrections == [f"請撥 [電話已遮蔽]。{COD_TRUTH}"]
     assert [(held["key"], held["value"]) for held in store.held.values()] == [("is_wrong", "否")]
     assert "隨機抽查" in str(next(iter(store.held.values()))["comment"])
+
+
+def test_mirroring_a_review_takes_its_run_out_of_the_langsmith_queue() -> None:
+    class RemovedRuns:
+        def __init__(self) -> None:
+            self.removed: list[uuid.UUID] = []
+
+        def remove(self, run_id: uuid.UUID) -> None:
+            self.removed.append(run_id)
+
+    queue = RemovedRuns()
+    tracing = Tracing(
+        client=cast(Client, FeedbackStore()), project_name="t", project_id=uuid.uuid4()
+    )
+    run_id = uuid.uuid4()
+
+    LangSmithReviews(tracing, queue).mirror(
+        RecordedReview(uuid.uuid4(), run_id, datetime.now(UTC), None, ByAdmin(REVIEWER))
+    )
+
+    assert queue.removed == [run_id]
 
 
 def test_loop_asked_for_one_case_leaves_the_other_cases_where_they_are(bench: Bench) -> None:

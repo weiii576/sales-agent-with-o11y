@@ -4,7 +4,8 @@ from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from typing import Any, cast
 
-from langsmith import Client
+import httpx
+from langsmith import Client, NotFoundError
 from sales_core.db.models import TriggerKind
 from sales_core.feedback.langsmith import LangSmithFeedbackSink, LangSmithReviewQueue, Tracing
 from sales_core.feedback.signals import JudgedBy, ReviewFlag, Signal, SignalKey
@@ -123,11 +124,26 @@ class QueueCapturingClient:
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
         self.loops: list[asyncio.AbstractEventLoop] = []
-        self.annotation_queues = SimpleNamespace(items=SimpleNamespace(create=self._create))
+        self.queued: set[str] = set()
+        self.annotation_queues = SimpleNamespace(
+            items=SimpleNamespace(create=self._create, delete_all=self._delete_all)
+        )
 
     async def _create(self, queue_id: str, **request: Any) -> None:
         self.loops.append(asyncio.get_running_loop())
         self.calls.append({"queue_id": queue_id, **request})
+        self.queued.update(item["run_id"] for item in request["items"])
+
+    async def _delete_all(self, queue_id: str, *, run_ids: list[str]) -> None:
+        if not self.queued.issuperset(run_ids):
+            raise NotFoundError(
+                "annotation queue item not found",
+                response=httpx.Response(
+                    404, request=httpx.Request("POST", "https://langsmith.test")
+                ),
+                body=None,
+            )
+        self.queued.difference_update(run_ids)
 
 
 def test_review_queue_adds_the_run_as_a_run_item_of_the_project() -> None:
@@ -171,3 +187,16 @@ def test_review_queue_adds_from_many_threads_all_arrive_on_the_same_open_loop() 
     assert sorted(call["items"][0]["run_id"] for call in client.calls) == sorted(map(str, run_ids))
     assert len(set(client.loops)) == 1
     assert not client.loops[0].is_closed()
+
+
+def test_review_queue_removes_a_reviewed_run_and_ignores_one_that_was_never_queued() -> None:
+    client = QueueCapturingClient()
+    tracing = Tracing(client=cast(Client, client), project_name="test", project_id=PROJECT_ID)
+    queue = LangSmithReviewQueue(tracing, uuid.uuid4(), extend_trace_retention=False)
+    queue.add(RUN_ID)
+
+    queue.remove(RUN_ID)
+    queue.remove(RUN_ID)
+    queue.remove(uuid.uuid4())
+
+    assert client.queued == set()

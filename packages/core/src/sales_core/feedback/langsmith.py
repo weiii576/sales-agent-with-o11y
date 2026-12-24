@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import threading
 import uuid
 from collections.abc import Coroutine
@@ -8,12 +9,14 @@ from typing import Any
 
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.tracers import LangChainTracer
-from langsmith import Client
+from langsmith import Client, NotFoundError
 from langsmith.anonymizer import create_anonymizer
 
 from sales_core.agent.text import mask_contact_details
 from sales_core.feedback.signals import ReviewFlag, Signal, SignalKey
 from sales_core.settings import Settings
+
+logger = logging.getLogger(__name__)
 
 _ANONYMIZER_DEPTH = 32
 
@@ -120,11 +123,14 @@ class LangSmithReviewQueue:
         )
 
     def remove(self, run_id: uuid.UUID) -> None:
-        run_on_langsmith_loop(
-            self._tracing.client.annotation_queues.items.delete_all(
-                str(self._queue_id), run_ids=[str(run_id)]
+        try:
+            run_on_langsmith_loop(
+                self._tracing.client.annotation_queues.items.delete_all(
+                    str(self._queue_id), run_ids=[str(run_id)]
+                )
             )
-        )
+        except NotFoundError:
+            logger.info("run %s is not in the review queue, there is nothing to remove", run_id)
 
 
 class ReviewQueueMissingError(RuntimeError):
