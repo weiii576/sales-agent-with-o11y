@@ -171,7 +171,7 @@ class FixLoop:
                 )
             if self._mirror is not None:
                 self._attempt(
-                    report, "mirror reviews to LangSmith", partial(self._mirror_reviews, report)
+                    report, "list the reviews to mirror", partial(self._mirror_reviews, report)
                 )
             self._attempt(
                 report, "open cases from reviews", partial(self._apply_reviews, report, only)
@@ -226,11 +226,18 @@ class FixLoop:
         report.imported += sum(self._log.record_imported(review) for review in batch.reviews)
 
     def _mirror_reviews(self, report: LoopReport) -> None:
-        assert self._mirror is not None
         for review in self._log.not_mirrored():
-            self._mirror.mirror(review)
-            self._log.mark_mirrored(review)
-            report.mirrored += 1
+            self._attempt(
+                report,
+                f"mirror the review of {review.run_id} to LangSmith",
+                partial(self._mirror_review, review, report),
+            )
+
+    def _mirror_review(self, review: RecordedReview, report: LoopReport) -> None:
+        assert self._mirror is not None
+        self._mirror.mirror(review)
+        self._log.mark_mirrored(review)
+        report.mirrored += 1
 
     def _apply_reviews(self, report: LoopReport, only: uuid.UUID | None) -> None:
         if only is None:

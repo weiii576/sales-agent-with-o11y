@@ -1231,20 +1231,21 @@ def test_console_review_is_mirrored_to_langsmith_once(bench: Bench) -> None:
 
 
 def test_mirror_failure_keeps_the_review_and_its_case_and_is_retried(bench: Bench) -> None:
-    run_id = bench.turn()
+    run_id, other = bench.turn(), bench.turn()
     review = bench.console_review(run_id, FailureType.CONTENT_ERROR, WARRANTY_TRUTH)
+    later = bench.console_review(other, None)
     bench.reviews.mirror_failures = 1
 
     failed = bench.loop().run()
 
-    assert any("mirror reviews to LangSmith" in error for error in failed.errors)
-    assert bench.reviews.mirrored == []
+    assert any(f"mirror the review of {run_id}" in error for error in failed.errors)
+    assert bench.reviews.mirrored == [later]
     assert bench.log.current(run_id) == review
     assert bench.state(run_id) is CaseState.PROPOSED
 
     retried = bench.loop().run()
 
-    assert bench.reviews.mirrored == [review]
+    assert bench.reviews.mirrored == [later, review]
     assert retried.errors == []
 
 
