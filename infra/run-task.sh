@@ -20,7 +20,7 @@ stream_prefix="${task_definition#"$cluster"-}"
 
 overrides='{}'
 if [ $# -gt 0 ]; then
-  overrides="$(jq -cn '{containerOverrides: [{name: "ops", command: $ARGS.positional}]}' --args "$@")"
+  overrides="$(printf '%s\0' "$@" | jq -Rsc '{containerOverrides: [{name: "ops", command: (split("\u0000") | .[:-1])}]}')"
 fi
 
 task_arn="$(aws ecs run-task \
