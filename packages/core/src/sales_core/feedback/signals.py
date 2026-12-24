@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Literal, Protocol
 
 from sales_core.agent.outcome import TurnOutcome
+from sales_core.db.models import TriggerKind
 
 
 class SignalKey(enum.StrEnum):
@@ -37,6 +38,7 @@ class Signal:
 
 @dataclass(frozen=True)
 class ReviewTrigger:
+    kind: TriggerKind
     conditions: tuple[tuple[SignalKey, float], ...]
     explained_by: SignalKey | None = None
 
@@ -46,23 +48,33 @@ class ReviewTrigger:
 
 
 REVIEW_TRIGGERS: tuple[ReviewTrigger, ...] = (
-    ReviewTrigger(((SignalKey.USER_SCORE, 0),)),
-    ReviewTrigger(((SignalKey.REPHRASED, 1),)),
-    ReviewTrigger(((SignalKey.ESCALATED, 1),)),
-    ReviewTrigger(((SignalKey.ABSTAINED, 1),)),
     ReviewTrigger(
-        ((SignalKey.CONTEXT_SUFFICIENCY, 0),), explained_by=SignalKey.CONTEXT_SUFFICIENCY
+        TriggerKind.THUMBS_DOWN, ((SignalKey.USER_SCORE, 0),), explained_by=SignalKey.USER_SCORE
+    ),
+    ReviewTrigger(TriggerKind.REPHRASED, ((SignalKey.REPHRASED, 1),)),
+    ReviewTrigger(TriggerKind.ESCALATED, ((SignalKey.ESCALATED, 1),)),
+    ReviewTrigger(TriggerKind.ABSTAINED, ((SignalKey.ABSTAINED, 1),)),
+    ReviewTrigger(
+        TriggerKind.CONTEXT_INSUFFICIENT,
+        ((SignalKey.CONTEXT_SUFFICIENCY, 0),),
+        explained_by=SignalKey.CONTEXT_SUFFICIENCY,
     ),
     ReviewTrigger(
+        TriggerKind.UNGROUNDED,
         ((SignalKey.CONTEXT_SUFFICIENCY, 1), (SignalKey.GROUNDEDNESS, 0)),
         explained_by=SignalKey.GROUNDEDNESS,
     ),
-    ReviewTrigger(((SignalKey.ANSWER_RELEVANCE, 0),), explained_by=SignalKey.ANSWER_RELEVANCE),
+    ReviewTrigger(
+        TriggerKind.IRRELEVANT,
+        ((SignalKey.ANSWER_RELEVANCE, 0),),
+        explained_by=SignalKey.ANSWER_RELEVANCE,
+    ),
 )
 
 
 @dataclass(frozen=True)
 class ReviewFlag:
+    kind: TriggerKind
     trigger: str
     reason: str | None = None
 
@@ -100,6 +112,7 @@ def review_flags(signals: Iterable[Signal]) -> tuple[ReviewFlag, ...]:
     by_key = {signal.key: signal for signal in signals}
     return tuple(
         ReviewFlag(
+            trigger.kind,
             trigger.label,
             by_key[trigger.explained_by].comment if trigger.explained_by is not None else None,
         )

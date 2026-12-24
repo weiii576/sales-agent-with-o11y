@@ -4,16 +4,17 @@ import re
 import uuid
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi import FastAPI
 from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import InMemorySaver
+from langsmith import Client
 from pydantic import ValidationError
 from sales_api.admin import ADMIN_PREFIX, INTERNAL_PREFIX, PROXY_HEADERS
 from sales_api.admin_views import NextStep
@@ -29,10 +30,20 @@ from sales_core.db.models import (
     QaStatus,
     ReviewCaseRow,
     ReviewRequest,
+    ReviewRow,
+    ReviewSource,
+    ReviewTriggerRow,
+    SourceType,
+    TriggerKind,
+    Turn,
 )
+from sales_core.db.models import JudgeVerdict as JudgeVerdictRow
+from sales_core.feedback.langsmith import Tracing
 from sales_core.feedback.turns import TurnLog
 from sales_core.fixes.answers import AnswerIndex
 from sales_core.fixes.metrics import loop_metrics
+from sales_core.fixes.review_log import ReviewLog
+from sales_core.fixes.store import ReviewCaseStore
 from sales_core.retrieval.search import Retriever
 from sales_core.settings import Settings
 from sales_core.testing import (
@@ -48,10 +59,10 @@ from sqlalchemy import Engine, create_engine, insert, select
 FIXTURES = Path(__file__).resolve().parents[3] / "contracts" / "admin"
 SERVICE_TOKEN = "test-service-token-0123456789abcdef"
 START = datetime(2026, 12, 20, 2, 0, tzinfo=UTC)
-TRACE_URL = (
-    "https://aws.smith.langchain.com/o/00000000-0000-4000-8000-0000000000aa"
-    "/projects/p/00000000-0000-4000-8000-0000000000bb/r/{run_id}?trace_id={run_id}"
-)
+PROJECT_ID = uuid.UUID("00000000-0000-4000-8000-0000000000bb")
+PROJECT_URL = f"https://aws.smith.langchain.com/o/00000000-0000-4000-8000-0000000000aa/projects/p/{PROJECT_ID}"
+TRACE_URL = PROJECT_URL + "/trace/{run_id}/run/{run_id}"
+REVIEWER = "weiii576"
 WARRANTY_DOC = "kb/policies/warranty-earphones.md"
 WARRANTY_EDIT = {
     "doc_id": WARRANTY_DOC,
@@ -281,11 +292,38 @@ ANSWERS: list[dict[str, Any]] = [
 ]
 
 
+REVIEWED_IN_CONSOLE: dict[uuid.UUID, dict[str, Any]] = {
+    PROPOSED_DOCUMENT: {"source": ReviewSource.ADMIN, "reviewed_by": REVIEWER},
+    TICKETED: {"source": ReviewSource.ADMIN, "reviewed_by": REVIEWER, "spot_check": True},
+}
+
+
+def _review_of(case: dict[str, Any]) -> dict[str, Any]:
+    imported_from = (
+        ReviewSource.SIMULATOR if case.get("simulated_review") else ReviewSource.LANGSMITH
+    )
+    return {
+        "id": uuid.uuid5(case["run_id"], "review"),
+        "run_id": case["run_id"],
+        "is_wrong": True,
+        "failure_type": case["failure_type"],
+        "correction": case.get("correction"),
+        "expected_doc": case.get("expected_doc"),
+        "reviewed_at": case["confirmed_at"] - timedelta(minutes=5),
+        "source": imported_from,
+        **REVIEWED_IN_CONSOLE.get(case["run_id"], {}),
+    }
+
+
 @dataclass
 class AdminBench:
     engine: Engine
     kb_dir: Path
     answer_engine: Engine | None = None
+    tracing: Tracing | None = None
+    github_token: str | None = "github-token-for-tests"
+    jobs: RecordingDetectionJobs = field(default_factory=RecordingDetectionJobs)
+    reranker: ScoresByContent = field(default_factory=lambda: ScoresByContent({}))
 
     @property
     def embedder(self) -> VectorsByText:
@@ -294,7 +332,7 @@ class AdminBench:
     @asynccontextmanager
     async def services(self) -> AsyncIterator[Services]:
         settings = Settings(_env_file=None)
-        retriever = Retriever(self.engine, self.embedder, ScoresByContent({}))
+        retriever = Retriever(self.engine, self.embedder, self.reranker)
         yield Services(
             agent=Agent.build(
                 settings=settings,
@@ -306,10 +344,12 @@ class AdminBench:
             ),
             turn_log=TurnLog(self.engine, self.embedder, 0.87),
             feedback=RecordingFeedbackSink(),
-            jobs=RecordingDetectionJobs(),
+            jobs=self.jobs,
             answers=AnswerIndex(
                 self.answer_engine or self.engine, self.embedder, self.kb_dir, "test"
             ),
+            retriever=retriever,
+            tracing=self.tracing,
         )
 
     def client(
@@ -319,7 +359,9 @@ class AdminBench:
         authorized: bool = True,
         raise_server_exceptions: bool = True,
     ) -> TestClient:
-        settings = Settings(_env_file=None, admin_service_token=token)
+        settings = Settings(
+            _env_file=None, admin_service_token=token, github_token=self.github_token
+        )
         client = TestClient(
             create_app(settings, self.services()),
             raise_server_exceptions=raise_server_exceptions,
@@ -337,10 +379,13 @@ class AdminBench:
             for answer in ANSWERS:
                 connection.execute(insert(QaEntry).values(**answer))
             for case in [*(CASES[name] for name in cases), *extra_cases]:
+                review = _review_of(case)
+                connection.execute(insert(ReviewRow).values(**review))
                 connection.execute(
                     insert(ReviewCaseRow).values(
                         trace_url=TRACE_URL.format(run_id=case["run_id"]),
-                        reviewed_at=case["confirmed_at"] - timedelta(minutes=5),
+                        reviewed_at=review["reviewed_at"],
+                        review_id=review["id"],
                         **case,
                     )
                 )
@@ -365,7 +410,16 @@ class AdminBench:
 
 @pytest.fixture
 def bench(clean_database: Engine, tmp_path: Path) -> AdminBench:
-    return AdminBench(clean_database, tmp_path)
+    return AdminBench(
+        clean_database,
+        tmp_path,
+        tracing=Tracing(
+            client=cast(Client, object()),
+            project_name="test",
+            project_id=PROJECT_ID,
+            project_url=PROJECT_URL,
+        ),
+    )
 
 
 def _matches_fixture(name: str, body: Any) -> None:
@@ -395,6 +449,11 @@ KNOWN_ROUTES = {
     ("GET", "/internal/admin/answers"),
     ("POST", "/internal/admin/answers/{answer_id}/approve"),
     ("POST", "/internal/admin/answers/{answer_id}/retire"),
+    ("GET", "/internal/admin/reviews"),
+    ("GET", "/internal/admin/reviews/spot-check"),
+    ("GET", "/internal/admin/reviews/{run_id}"),
+    ("POST", "/internal/admin/reviews/{run_id}"),
+    ("POST", "/internal/admin/knowledge-search"),
 }
 
 
@@ -540,9 +599,31 @@ def test_overview_reports_the_loop_metrics_and_what_each_is_computed_from(
     _matches_fixture("overview", body)
 
 
+def test_queue_link_is_there_before_the_first_case_whenever_langsmith_is_configured(
+    bench: AdminBench,
+) -> None:
+    with bench.client() as client:
+        overview = client.get(f"{ADMIN_PREFIX}/overview").json()
+
+    assert overview["case_count"] == 0
+    assert overview["annotation_queues_url"] == (
+        "https://aws.smith.langchain.com/o/00000000-0000-4000-8000-0000000000aa/annotation-queues"
+    )
+
+
+def test_queue_link_is_left_out_when_the_project_address_is_not_https(bench: AdminBench) -> None:
+    assert bench.tracing is not None
+    bench.tracing = replace(bench.tracing, project_url=PROJECT_URL.replace("https:", "http:"))
+    with bench.client() as client:
+        overview = client.get(f"{ADMIN_PREFIX}/overview").json()
+
+    assert overview["annotation_queues_url"] is None
+
+
 def test_empty_database_has_an_overview_cases_and_answers_with_nothing_in_them(
     bench: AdminBench,
 ) -> None:
+    bench.tracing = None
     with bench.client() as client:
         overview = client.get(f"{ADMIN_PREFIX}/overview")
         cases = client.get(f"{ADMIN_PREFIX}/cases")
@@ -857,3 +938,537 @@ def test_index_sync_failure_on_retirement_says_the_status_already_changed(
     assert (response.status_code, response.json()) == (502, {"detail": "index_sync_failed"})
     assert bench.answer(APPROVED_ANSWER).status is QaStatus.RETIRED
     assert "changed its status but the index sync failed: RuntimeError" in caplog.text
+
+
+GAP_TURN = _id(301)
+MIXED_TURN = _id(302)
+OLD_TURN = _id(303)
+CLEAN_TURN = _id(304)
+EARLIER_TURN = _id(300)
+SHIPPING_DOC = "kb/policies/shipping.md"
+PAYMENT_DOC = "kb/policies/payment.md"
+COD_TRUTH = "單筆訂單 10,000 元以下可選擇宅配貨到付款，需加收 30 元手續費。"
+SHIPPING_PASSAGE = "# 配送說明\n\n單筆訂單滿新台幣 1,000 元免運費。客服信箱 help@example.com"
+PAYMENT_PASSAGE = "# 付款方式\n\n接受信用卡、ATM 轉帳與超商代碼繳費。"
+PRODUCT_ROWS = '[{"型號": "AX-200", "名稱": "極光 AX-200", "價格（新台幣）": 3290, "庫存": 64}]'
+
+
+def _passage(marker: str, chunk_id: str, doc_id: str, title: str, score: float) -> dict[str, Any]:
+    return {
+        "marker": marker,
+        "chunk_id": chunk_id,
+        "doc_id": doc_id,
+        "source_type": "doc",
+        "title": title,
+        "score": score,
+    }
+
+
+REVIEW_TURNS: list[dict[str, Any]] = [
+    {
+        "run_id": EARLIER_TURN,
+        "thread_id": "thread-gap",
+        "message": "我叫王小明，電話 0912-345-678，想問付款方式",
+        "created_at": _hours(19),
+        "outcome": {"answer": "接受信用卡。", "abstained": False, "cited": [], "retrieved": []},
+    },
+    {
+        "run_id": GAP_TURN,
+        "thread_id": "thread-gap",
+        "message": "那可以貨到付款嗎？回信到 wang@example.com",
+        "created_at": _hours(19.5),
+        "outcome": {
+            "answer": "很抱歉，目前的資料沒有提到貨到付款，需要幫您轉接真人客服嗎？",
+            "abstained": True,
+            "cited": [],
+            "retrieved": [
+                {"chunk_id": "payment-1", "doc_id": PAYMENT_DOC},
+                {"chunk_id": "shipping-1", "doc_id": SHIPPING_DOC},
+            ],
+        },
+        "evidence": {
+            "tool_outputs": [
+                {
+                    "tool": "search_knowledge",
+                    "arguments": '{"query": "是否提供貨到付款"}',
+                    "content": f"[K1]\n{PAYMENT_PASSAGE}\n\n[K2]\n{SHIPPING_PASSAGE}",
+                }
+            ],
+            "earlier_questions": ["我叫王小明，電話 [電話已遮蔽]，想問付款方式"],
+            "earlier_tool_outputs": [
+                {
+                    "tool": "search_knowledge",
+                    "arguments": '{"query": "付款方式"}',
+                    "content": f"[K1]\n{PAYMENT_PASSAGE}",
+                }
+            ],
+            "passages": [
+                _passage("K1", "payment-1", PAYMENT_DOC, "付款方式", 0.41),
+                _passage("K2", "shipping-1", SHIPPING_DOC, "配送說明", 0.12),
+            ],
+        },
+    },
+    {
+        "run_id": MIXED_TURN,
+        "thread_id": "thread-mixed",
+        "message": "AX-200 多少錢？保固多久？",
+        "created_at": _hours(20.5),
+        "outcome": {
+            "answer": "AX-200 售價 3,290 元，保固 24 個月 [K1]。",
+            "abstained": False,
+            "cited": [{"chunk_id": "warranty-1", "doc_id": WARRANTY_DOC}],
+            "retrieved": [{"chunk_id": "warranty-1", "doc_id": WARRANTY_DOC}],
+        },
+        "evidence": {
+            "tool_outputs": [
+                {
+                    "tool": "lookup_product",
+                    "arguments": '{"model_number": "AX-200"}',
+                    "content": PRODUCT_ROWS,
+                },
+                {
+                    "tool": "search_knowledge",
+                    "arguments": '{"query": "耳機保固期限"}',
+                    "content": "[K1]\n# 耳機類產品保固\n\n耳機類產品保固 12 個月。",
+                },
+            ],
+            "passages": [_passage("K1", "warranty-1", WARRANTY_DOC, "耳機類產品保固", 0.93)],
+        },
+    },
+    {
+        "run_id": OLD_TURN,
+        "thread_id": "thread-old",
+        "message": "發票可以開統編嗎",
+        "created_at": _hours(17),
+        "outcome": {"answer": "可以。", "abstained": False, "cited": [], "retrieved": []},
+    },
+    {
+        "run_id": CLEAN_TURN,
+        "thread_id": "thread-clean",
+        "message": "耳機保固多久？",
+        "created_at": _hours(22),
+        "outcome": {
+            "answer": "耳機類產品保固 12 個月 [K1]。",
+            "abstained": False,
+            "cited": [{"chunk_id": "warranty-1", "doc_id": WARRANTY_DOC}],
+            "retrieved": [{"chunk_id": "warranty-1", "doc_id": WARRANTY_DOC}],
+        },
+        "evidence": {
+            "tool_outputs": [
+                {
+                    "tool": "search_knowledge",
+                    "arguments": '{"query": "耳機保固期限"}',
+                    "content": "[K1]\n# 耳機類產品保固\n\n耳機類產品保固 12 個月。",
+                }
+            ],
+            "passages": [_passage("K1", "warranty-1", WARRANTY_DOC, "耳機類產品保固", 0.93)],
+        },
+    },
+]
+FLAGGED_AT = {OLD_TURN: _hours(18), GAP_TURN: _hours(20), MIXED_TURN: _hours(21)}
+TRIGGERS: list[tuple[uuid.UUID, TriggerKind, str | None]] = [
+    (GAP_TURN, TriggerKind.THUMBS_DOWN, "根本沒回答，請打 0912-345-678"),
+    (GAP_TURN, TriggerKind.REPHRASED, None),
+    (GAP_TURN, TriggerKind.ESCALATED, None),
+    (GAP_TURN, TriggerKind.ABSTAINED, None),
+    (GAP_TURN, TriggerKind.CONTEXT_INSUFFICIENT, "段落沒有提到貨到付款。"),
+    (MIXED_TURN, TriggerKind.UNGROUNDED, "段落寫 12 個月，回覆說 24 個月。"),
+    (MIXED_TURN, TriggerKind.IRRELEVANT, "回覆沒有回答顧客問的事。"),
+]
+VERDICTS: list[tuple[uuid.UUID, str, bool, str]] = [
+    (GAP_TURN, "context_sufficiency", False, "段落沒有提到貨到付款。"),
+    (GAP_TURN, "groundedness", True, "回覆沒有超出段落。"),
+    (GAP_TURN, "answer_relevance", True, "回覆有回應問題。"),
+    (MIXED_TURN, "context_sufficiency", True, "段落與產品資料足以回答。"),
+    (MIXED_TURN, "groundedness", False, "段落寫 12 個月，回覆說 24 個月。"),
+    (MIXED_TURN, "answer_relevance", False, "回覆沒有回答顧客問的事。"),
+    (CLEAN_TURN, "context_sufficiency", True, "段落寫明保固期限。"),
+    (CLEAN_TURN, "groundedness", True, "回覆與段落一致。"),
+    (CLEAN_TURN, "answer_relevance", True, "回覆有回答問題。"),
+]
+
+
+def _seed_review_turns(bench: AdminBench) -> None:
+    with bench.engine.begin() as connection:
+        connection.execute(insert(Turn), [{"evidence": None, **turn} for turn in REVIEW_TURNS])
+        connection.execute(
+            insert(ReviewRequest),
+            [{"run_id": run_id, "requested_at": at} for run_id, at in FLAGGED_AT.items()],
+        )
+        connection.execute(
+            insert(ReviewTriggerRow),
+            [
+                {"run_id": run_id, "kind": kind, "reason": reason}
+                for run_id, kind, reason in TRIGGERS
+            ],
+        )
+        connection.execute(
+            insert(JudgeVerdictRow),
+            [
+                {
+                    "run_id": run_id,
+                    "judge": judge,
+                    "passed": passed,
+                    "reason": reason,
+                    "judge_model": "Qwen/Qwen4-Max",
+                    "prompt_version": "v1",
+                }
+                for run_id, judge, passed, reason in VERDICTS
+            ],
+        )
+        connection.execute(
+            insert(Chunk),
+            [
+                {
+                    "chunk_id": chunk_id,
+                    "doc_id": doc_id,
+                    "source_type": SourceType.DOC,
+                    "ordinal": 0,
+                    "embedded_text": content,
+                    "content": content,
+                    "embedding": direction(1.0),
+                    "content_hash": chunk_id,
+                    "source_version": "test",
+                }
+                for chunk_id, doc_id, content in (
+                    ("payment-1", PAYMENT_DOC, PAYMENT_PASSAGE),
+                    ("shipping-1", SHIPPING_DOC, SHIPPING_PASSAGE),
+                )
+            ],
+        )
+
+
+def _wrong(failure_type: str, **fields: Any) -> dict[str, Any]:
+    return {
+        "reviewed_by": REVIEWER,
+        "review": {"verdict": "wrong", "failure_type": failure_type, **fields},
+    }
+
+
+NOT_WRONG = {"reviewed_by": REVIEWER, "review": {"verdict": "not_wrong"}}
+
+
+def _with_fixed_review_time(body: dict[str, Any]) -> dict[str, Any]:
+    return {**body, "review": {**body["review"], "reviewed_at": "2026-12-21T04:00:00Z"}}
+
+
+def test_review_queue_lists_what_waits_oldest_first_and_counts_what_the_overview_counts(
+    bench: AdminBench,
+) -> None:
+    _seed_review_turns(bench)
+    with bench.client() as client:
+        queue = client.get(f"{ADMIN_PREFIX}/reviews")
+        overview = client.get(f"{ADMIN_PREFIX}/overview")
+
+    assert queue.status_code == 200
+    body = queue.json()
+    assert [item["run_id"] for item in body["pending"]] == [
+        str(OLD_TURN),
+        str(GAP_TURN),
+        str(MIXED_TURN),
+    ]
+    assert len(body["pending"]) == overview.json()["review_backlog"] == 3
+    assert body["pending"][0]["triggers"] == []
+    assert [trigger["kind"] for trigger in body["pending"][1]["triggers"]] == [
+        "thumbs_down",
+        "rephrased",
+        "escalated",
+        "abstained",
+        "context_insufficient",
+    ]
+    assert body["pending"][1]["triggers"][0]["reason"] == "根本沒回答，請打 [電話已遮蔽]"
+    assert body["pending"][1]["message"] == "那可以貨到付款嗎？回信到 [email 已遮蔽]"
+    assert body["spot_check_available"] is True
+    _matches_fixture("reviews", body)
+
+
+def test_review_queue_with_nothing_waiting_and_nothing_to_spot_check(bench: AdminBench) -> None:
+    with bench.client() as client:
+        queue = client.get(f"{ADMIN_PREFIX}/reviews")
+        spot_check = client.get(f"{ADMIN_PREFIX}/reviews/spot-check")
+
+    assert queue.json() == {"pending": [], "spot_check_available": False}
+    assert spot_check.json() == {"run_id": None}
+    _matches_fixture("reviews-empty", queue.json())
+    _matches_fixture("spot-check-none", spot_check.json())
+
+
+def test_turn_under_review_shows_what_the_reviewer_judges_from(bench: AdminBench) -> None:
+    _seed_review_turns(bench)
+    with bench.client() as client:
+        response = client.get(f"{ADMIN_PREFIX}/reviews/{GAP_TURN}")
+        mixed = client.get(f"{ADMIN_PREFIX}/reviews/{MIXED_TURN}").json()
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["earlier_messages"] == ["我叫王小明，電話 [電話已遮蔽]，想問付款方式"]
+    assert body["abstained"] is True
+    assert body["retrieved_doc_ids"] == [PAYMENT_DOC, SHIPPING_DOC]
+    assert [output["tool"] for output in body["tool_outputs"]] == ["search_knowledge"]
+    assert "[email 已遮蔽]" in body["tool_outputs"][0]["content"]
+    assert [(passage["marker"], passage["doc_id"]) for passage in body["passages"]] == [
+        ("K1", PAYMENT_DOC),
+        ("K2", SHIPPING_DOC),
+    ]
+    assert [(opinion["judge"], opinion["passed"]) for opinion in body["opinions"]] == [
+        ("context_sufficiency", False),
+        ("groundedness", True),
+        ("answer_relevance", True),
+    ]
+    assert body["trace_url"] == TRACE_URL.format(run_id=GAP_TURN)
+    assert (body["waits_for_review"], body["reviews"], body["case_state"]) == (True, [], None)
+    assert [output["tool"] for output in mixed["tool_outputs"]] == [
+        "lookup_product",
+        "search_knowledge",
+    ]
+    assert [passage["cited"] for passage in mixed["passages"]] == [True]
+    assert mixed["cited_doc_ids"] == [WARRANTY_DOC]
+    _matches_fixture("review-turn-flagged", body)
+    _matches_fixture("review-turn-product", mixed)
+
+
+def test_turn_stored_before_evidence_was_kept_says_so_and_has_no_trace_without_langsmith(
+    bench: AdminBench,
+) -> None:
+    _seed_review_turns(bench)
+    bench.tracing = None
+    with bench.client() as client:
+        body = client.get(f"{ADMIN_PREFIX}/reviews/{OLD_TURN}").json()
+        missing = client.get(f"{ADMIN_PREFIX}/reviews/{_id(999)}")
+
+    assert (body["evidence_stored"], body["tool_outputs"], body["triggers"]) == (False, [], [])
+    assert body["trace_url"] is None
+    assert missing.status_code == 404
+    _matches_fixture("review-turn-without-evidence", body)
+
+
+@pytest.mark.parametrize(
+    ("failure_type", "fields", "state_after"),
+    [
+        ("A", {"correction": COD_TRUTH}, CaseState.CONFIRMED),
+        ("B", {"correction": COD_TRUTH, "expected_doc": SHIPPING_DOC}, CaseState.CONFIRMED),
+        ("C", {"correction": COD_TRUTH, "expected_doc": PAYMENT_DOC}, CaseState.CONFIRMED),
+        ("D", {}, CaseState.CONFIRMED),
+        ("E", {}, CaseState.CONFIRMED),
+    ],
+)
+def test_review_made_in_the_console_opens_the_case_and_asks_the_worker_to_advance_it(
+    bench: AdminBench, failure_type: str, fields: dict[str, str], state_after: CaseState
+) -> None:
+    _seed_review_turns(bench)
+    with bench.client() as client:
+        response = client.post(
+            f"{ADMIN_PREFIX}/reviews/{GAP_TURN}", json=_wrong(failure_type, **fields)
+        )
+        case = client.get(f"{ADMIN_PREFIX}/cases/{GAP_TURN}").json()
+        queue = client.get(f"{ADMIN_PREFIX}/reviews").json()
+
+    assert response.status_code == 200
+    body = response.json()
+    assert (body["applied"], body["case_state"]) == ("opened", state_after.value)
+    assert body["next_run_id"] == str(OLD_TURN)
+    assert body["review"]["reviewed_by"] == REVIEWER
+    assert (body["review"]["source"], body["review"]["simulated"]) == ("admin", False)
+    assert (case["failure_type"], case["correction"]) == (failure_type, fields.get("correction"))
+    assert (case["review_source"], case["reviewed_by"], case["spot_check"]) == (
+        "admin",
+        REVIEWER,
+        False,
+    )
+    assert case["cited_doc_ids"] == [PAYMENT_DOC, SHIPPING_DOC]
+    assert case["trace_url"] == TRACE_URL.format(run_id=GAP_TURN)
+    assert case["flagged_at"] == "2026-12-20T22:00:00Z"
+    assert str(GAP_TURN) not in [item["run_id"] for item in queue["pending"]]
+    assert bench.jobs.cases_to_advance == [GAP_TURN]
+    if failure_type == "A":
+        _matches_fixture("review-submitted-wrong", _with_fixed_review_time(body))
+
+
+def test_not_wrong_review_closes_the_item_keeps_the_review_and_opens_no_case(
+    bench: AdminBench,
+) -> None:
+    _seed_review_turns(bench)
+    with bench.client() as client:
+        response = client.post(f"{ADMIN_PREFIX}/reviews/{MIXED_TURN}", json=NOT_WRONG)
+        turn = client.get(f"{ADMIN_PREFIX}/reviews/{MIXED_TURN}").json()
+        cases = client.get(f"{ADMIN_PREFIX}/cases").json()
+        overview = client.get(f"{ADMIN_PREFIX}/overview").json()
+
+    body = response.json()
+    assert response.status_code == 200
+    assert (body["applied"], body["case_state"]) == ("unchanged", None)
+    assert cases == {"cases": []}
+    assert overview["review_backlog"] == 2
+    assert turn["waits_for_review"] is False
+    assert [(review["is_wrong"], review["failure_type"]) for review in turn["reviews"]] == [
+        (False, None)
+    ]
+    assert bench.jobs.cases_to_advance == [MIXED_TURN]
+    _matches_fixture("review-submitted-not-wrong", _with_fixed_review_time(body))
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"reviewed_by": REVIEWER},
+        {"reviewed_by": REVIEWER, "review": {}},
+        {"reviewed_by": REVIEWER, "review": {"verdict": "wrong"}},
+        _wrong("A"),
+        _wrong("B", correction="   "),
+        _wrong("B", expected_doc=SHIPPING_DOC),
+        _wrong("F", correction=COD_TRUTH),
+        {"reviewed_by": REVIEWER, "review": {"verdict": "not_wrong", "failure_type": "A"}},
+        {"reviewed_by": REVIEWER, "review": {"verdict": "not_wrong", "correction": COD_TRUTH}},
+        {"review": {"verdict": "not_wrong"}},
+        {"reviewed_by": "not a login", "review": {"verdict": "not_wrong"}},
+        {**NOT_WRONG, "spot_check": True},
+        {**NOT_WRONG, "source": "langsmith"},
+    ],
+)
+def test_review_that_breaks_a_rule_is_refused_and_nothing_is_recorded(
+    bench: AdminBench, body: dict[str, Any]
+) -> None:
+    _seed_review_turns(bench)
+    with bench.client() as client:
+        response = client.post(f"{ADMIN_PREFIX}/reviews/{GAP_TURN}", json=body)
+
+    assert response.status_code == 422
+    assert ReviewLog(bench.engine).history(GAP_TURN) == []
+    assert bench.jobs.cases_to_advance == []
+
+
+def test_review_of_a_turn_that_does_not_exist_is_not_found(bench: AdminBench) -> None:
+    with bench.client() as client:
+        response = client.post(f"{ADMIN_PREFIX}/reviews/{_id(999)}", json=NOT_WRONG)
+
+    assert response.status_code == 404
+    assert bench.jobs.cases_to_advance == []
+
+
+def test_reviewing_again_follows_the_latest_review(bench: AdminBench) -> None:
+    _seed_review_turns(bench)
+    with bench.client() as client:
+        client.post(f"{ADMIN_PREFIX}/reviews/{GAP_TURN}", json=_wrong("D"))
+        revised = client.post(
+            f"{ADMIN_PREFIX}/reviews/{GAP_TURN}", json=_wrong("A", correction=COD_TRUTH)
+        ).json()
+        withdrawn = client.post(f"{ADMIN_PREFIX}/reviews/{GAP_TURN}", json=NOT_WRONG).json()
+        turn = client.get(f"{ADMIN_PREFIX}/reviews/{GAP_TURN}").json()
+        case = client.get(f"{ADMIN_PREFIX}/cases/{GAP_TURN}").json()
+
+    assert (revised["applied"], revised["case_state"]) == ("revised", "confirmed")
+    assert (withdrawn["applied"], withdrawn["case_state"]) == ("withdrawn", "returned")
+    assert [review["failure_type"] for review in turn["reviews"]] == [None, "A", "D"]
+    assert turn["case_state"] == "returned"
+    assert case["revision"] == 2
+    assert case["returned_reason"] == "the latest review says the answer is not wrong"
+
+
+def test_case_that_needs_github_says_so_when_the_api_has_no_token(bench: AdminBench) -> None:
+    _seed_review_turns(bench)
+    bench.github_token = None
+    with bench.client() as client:
+        client.post(f"{ADMIN_PREFIX}/reviews/{GAP_TURN}", json=_wrong("D"))
+        client.post(f"{ADMIN_PREFIX}/reviews/{MIXED_TURN}", json=_wrong("A", correction="24"))
+        waits = {
+            case["run_id"]: case["next_step"]
+            for case in client.get(f"{ADMIN_PREFIX}/cases").json()["cases"]
+        }
+
+    assert waits == {
+        str(GAP_TURN): NextStep.OWNER_SETS_GITHUB_TOKEN.value,
+        str(MIXED_TURN): NextStep.LOOP_DRAFTS_FIX.value,
+    }
+
+
+def test_review_stands_when_its_job_cannot_be_queued(bench: AdminBench) -> None:
+    class BrokenJobs(RecordingDetectionJobs):
+        def advance_case(self, run_id: uuid.UUID) -> None:
+            raise ConnectionError("the job queue is unreachable")
+
+    _seed_review_turns(bench)
+    bench.jobs = BrokenJobs()
+    with bench.client() as client:
+        response = client.post(f"{ADMIN_PREFIX}/reviews/{GAP_TURN}", json=_wrong("D"))
+
+    assert response.status_code == 200
+    assert ReviewCaseStore(bench.engine).get(GAP_TURN) is not None
+
+
+def test_spot_check_offers_the_unflagged_turn_until_it_is_reviewed(bench: AdminBench) -> None:
+    _seed_review_turns(bench)
+    with bench.client() as client:
+        offered = {
+            client.get(f"{ADMIN_PREFIX}/reviews/spot-check").json()["run_id"] for _ in range(20)
+        }
+        turn = client.get(f"{ADMIN_PREFIX}/reviews/{CLEAN_TURN}").json()
+        reviewed = client.post(f"{ADMIN_PREFIX}/reviews/{CLEAN_TURN}", json=NOT_WRONG).json()
+        after = client.get(f"{ADMIN_PREFIX}/reviews/spot-check").json()
+        queue = client.get(f"{ADMIN_PREFIX}/reviews").json()
+
+    assert offered == {str(CLEAN_TURN), str(EARLIER_TURN)}
+    assert (turn["flagged_at"], turn["waits_for_review"]) == (None, False)
+    assert reviewed["review"]["spot_check"] is True
+    assert reviewed["next_run_id"] == str(OLD_TURN)
+    assert after == {"run_id": str(EARLIER_TURN)}
+    assert queue["spot_check_available"] is True
+    _matches_fixture("spot-check", after)
+    _matches_fixture("review-turn-spot-check", turn)
+
+
+def test_spot_checked_turn_found_wrong_opens_a_case_marked_as_a_spot_check(
+    bench: AdminBench,
+) -> None:
+    _seed_review_turns(bench)
+    with bench.client() as client:
+        client.post(
+            f"{ADMIN_PREFIX}/reviews/{CLEAN_TURN}",
+            json=_wrong("B", correction="耳機類產品保固 18 個月。", expected_doc=WARRANTY_DOC),
+        )
+        case = client.get(f"{ADMIN_PREFIX}/cases/{CLEAN_TURN}").json()
+
+    assert (case["failure_type"], case["spot_check"], case["flagged_at"]) == ("B", True, None)
+    assert case["cited_doc_ids"] == [WARRANTY_DOC]
+
+
+def test_knowledge_search_returns_the_closest_passages_with_their_documents(
+    bench: AdminBench,
+) -> None:
+    _seed_review_turns(bench)
+    bench.reranker = ScoresByContent({PAYMENT_PASSAGE: 0.31, SHIPPING_PASSAGE: 0.72})
+    with bench.client() as client:
+        response = client.post(
+            f"{ADMIN_PREFIX}/knowledge-search",
+            json={"query": f"{COD_TRUTH} 聯絡 0912-345-678"},
+        )
+        empty = client.post(f"{ADMIN_PREFIX}/knowledge-search", json={"query": "  "})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert [(passage["doc_id"], passage["score"]) for passage in body["passages"]] == [
+        (SHIPPING_DOC, 0.72),
+        (PAYMENT_DOC, 0.31),
+    ]
+    assert body["query"].endswith("聯絡 [電話已遮蔽]")
+    assert "[email 已遮蔽]" in body["passages"][0]["content"]
+    assert empty.status_code == 422
+    _matches_fixture("knowledge-search", body)
+
+
+def test_cases_say_where_their_review_came_from_and_who_made_it(bench: AdminBench) -> None:
+    bench.seed()
+    with bench.client() as client:
+        cases = {
+            case["run_id"]: case for case in client.get(f"{ADMIN_PREFIX}/cases").json()["cases"]
+        }
+
+    assert {
+        (case["review_source"], case["reviewed_by"], case["simulated_review"], case["spot_check"])
+        for case in cases.values()
+    } == {
+        ("langsmith", None, False, False),
+        ("simulator", None, True, False),
+        ("admin", REVIEWER, False, False),
+        ("admin", REVIEWER, False, True),
+    }
+    assert cases[str(PROPOSED_ANSWER)]["review_source"] == "simulator"

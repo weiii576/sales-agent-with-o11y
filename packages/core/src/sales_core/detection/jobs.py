@@ -10,12 +10,15 @@ from sales_core.settings import Settings
 JOB_SCHEMA = "procrastinate"
 JUDGE_TURN = "judge_turn"
 REQUEST_REVIEW = "request_review"
+ADVANCE_REVIEW_CASE = "advance_review_case"
 
 
 class DetectionJobs(Protocol):
     def judge(self, task: JudgeTask) -> None: ...
 
     def request_review(self, run_id: uuid.UUID) -> None: ...
+
+    def advance_case(self, run_id: uuid.UUID) -> None: ...
 
 
 def make_job_app(settings: Settings) -> procrastinate.App:
@@ -46,6 +49,14 @@ class QueuedDetectionJobs:
         try:
             self._app.configure_task(
                 REQUEST_REVIEW, lock=str(run_id), queueing_lock=f"{REQUEST_REVIEW}:{run_id}"
+            ).defer(run_id=str(run_id))
+        except exceptions.AlreadyEnqueued:
+            return
+
+    def advance_case(self, run_id: uuid.UUID) -> None:
+        try:
+            self._app.configure_task(
+                ADVANCE_REVIEW_CASE, queueing_lock=f"{ADVANCE_REVIEW_CASE}:{run_id}"
             ).defer(run_id=str(run_id))
         except exceptions.AlreadyEnqueued:
             return

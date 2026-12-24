@@ -1,0 +1,73 @@
+{
+  "run_id": "0194f3a0-0000-7000-8000-000000000302",
+  "asked_at": "2026-12-20T22:30:00Z",
+  "flagged_at": "2026-12-20T23:00:00Z",
+  "waits_for_review": true,
+  "message": "AX-200 多少錢？保固多久？",
+  "earlier_messages": [],
+  "answer": "AX-200 售價 3,290 元，保固 24 個月 [K1]。",
+  "abstained": false,
+  "cited_doc_ids": [
+    "kb/policies/warranty-earphones.md"
+  ],
+  "retrieved_doc_ids": [
+    "kb/policies/warranty-earphones.md"
+  ],
+  "evidence_stored": true,
+  "tool_outputs": [
+    {
+      "tool": "lookup_product",
+      "arguments": "{\"model_number\": \"AX-200\"}",
+      "content": "[{\"型號\": \"AX-200\", \"名稱\": \"極光 AX-200\", \"價格（新台幣）\": 3290, \"庫存\": 64}]"
+    },
+    {
+      "tool": "search_knowledge",
+      "arguments": "{\"query\": \"耳機保固期限\"}",
+      "content": "[K1]\n# 耳機類產品保固\n\n耳機類產品保固 12 個月。"
+    }
+  ],
+  "earlier_tool_outputs": [],
+  "passages": [
+    {
+      "marker": "K1",
+      "doc_id": "kb/policies/warranty-earphones.md",
+      "chunk_id": "warranty-1",
+      "title": "耳機類產品保固",
+      "score": 0.93,
+      "cited": true
+    }
+  ],
+  "opinions": [
+    {
+      "judge": "context_sufficiency",
+      "passed": true,
+      "reason": "段落與產品資料足以回答。",
+      "judge_model": "Qwen/Qwen4-Max"
+    },
+    {
+      "judge": "groundedness",
+      "passed": false,
+      "reason": "段落寫 12 個月，回覆說 24 個月。",
+      "judge_model": "Qwen/Qwen4-Max"
+    },
+    {
+      "judge": "answer_relevance",
+      "passed": false,
+      "reason": "回覆沒有回答顧客問的事。",
+      "judge_model": "Qwen/Qwen4-Max"
+    }
+  ],
+  "triggers": [
+    {
+      "kind": "ungrounded",
+      "reason": "段落寫 12 個月，回覆說 24 個月。"
+    },
+    {
+      "kind": "irrelevant",
+      "reason": "回覆沒有回答顧客問的事。"
+    }
+  ],
+  "trace_url": "https://aws.smith.langchain.com/o/00000000-0000-4000-8000-0000000000aa/projects/p/00000000-0000-4000-8000-0000000000bb/trace/0194f3a0-0000-7000-8000-000000000302/run/0194f3a0-0000-7000-8000-000000000302",
+  "reviews": [],
+  "case_state": null
+}

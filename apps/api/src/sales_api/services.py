@@ -8,7 +8,8 @@ from sales_core.checkpoint import open_checkpointer
 from sales_core.db.engine import make_engine
 from sales_core.deepinfra import make_client
 from sales_core.detection.jobs import DetectionJobs, QueuedDetectionJobs, make_job_app
-from sales_core.feedback.langsmith import LangSmithFeedbackSink, connect_tracing
+from sales_core.feedback.flags import RecordedFlags
+from sales_core.feedback.langsmith import LangSmithFeedbackSink, Tracing, connect_tracing
 from sales_core.feedback.signals import DiscardingFeedbackSink, FeedbackSink
 from sales_core.feedback.turns import TurnLog
 from sales_core.fixes.answers import AnswerIndex
@@ -25,6 +26,8 @@ class Services:
     feedback: FeedbackSink
     jobs: DetectionJobs
     answers: AnswerIndex
+    retriever: Retriever
+    tracing: Tracing | None
 
 
 @asynccontextmanager
@@ -37,6 +40,7 @@ async def production_services(settings: Settings) -> AsyncIterator[Services]:
     embedder = DeepInfraEmbedder(key, settings.embedding_model, client=client)
     reranker = DeepInfraReranker(key, settings.rerank_model, client=client)
     tracing = connect_tracing(settings)
+    retriever = Retriever(engine, embedder, reranker)
     job_app = make_job_app(settings)
     try:
         async with open_checkpointer(settings) as checkpointer:
@@ -46,16 +50,19 @@ async def production_services(settings: Settings) -> AsyncIterator[Services]:
                         settings=settings,
                         engine=engine,
                         model=make_chat_model(settings),
-                        tools=AgentTools(engine, Retriever(engine, embedder, reranker)),
+                        tools=AgentTools(engine, retriever),
                         checkpointer=checkpointer,
                         tracing=tracing,
                     ),
                     turn_log=TurnLog(engine, embedder, settings.rephrase_similarity_threshold),
-                    feedback=(
-                        LangSmithFeedbackSink(tracing) if tracing else DiscardingFeedbackSink()
+                    feedback=RecordedFlags(
+                        engine,
+                        LangSmithFeedbackSink(tracing) if tracing else DiscardingFeedbackSink(),
                     ),
                     jobs=QueuedDetectionJobs(job_app),
                     answers=AnswerIndex(engine, embedder, settings.kb_dir, settings.app_version),
+                    retriever=retriever,
+                    tracing=tracing,
                 )
     finally:
         if tracing is not None:

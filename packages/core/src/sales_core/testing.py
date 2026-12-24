@@ -17,7 +17,7 @@ from sales_core.db.models import EMBEDDING_DIMENSIONS
 from sales_core.detection.task import JudgeTask
 from sales_core.feedback.signals import ReviewFlag, Signal, SignalKey
 from sales_core.fixes.forge import Issue, PullRequest, PullRequestState
-from sales_core.fixes.reviews import FixStatus, ReviewBatch
+from sales_core.fixes.reviews import FixStatus, RecordedReview, ReviewBatch
 from sales_core.judging.judges import JUDGES, Completion
 
 
@@ -76,12 +76,16 @@ class RecordingDetectionJobs:
     def __init__(self) -> None:
         self.judge_tasks: list[JudgeTask] = []
         self.review_requests: list[uuid.UUID] = []
+        self.cases_to_advance: list[uuid.UUID] = []
 
     def judge(self, task: JudgeTask) -> None:
         self.judge_tasks.append(task)
 
     def request_review(self, run_id: uuid.UUID) -> None:
         self.review_requests.append(run_id)
+
+    def advance_case(self, run_id: uuid.UUID) -> None:
+        self.cases_to_advance.append(run_id)
 
 
 class ScriptedJudgeModel:
@@ -287,7 +291,9 @@ class LocalForge:
 class ScriptedReviews:
     batch: ReviewBatch = field(default_factory=lambda: ReviewBatch((), ()))
     reported: list[tuple[uuid.UUID, int, FixStatus, str | None]] = field(default_factory=list)
+    mirrored: list[RecordedReview] = field(default_factory=list)
     report_failures: int = 0
+    mirror_failures: int = 0
     unreachable: bool = False
 
     def reviews(self) -> ReviewBatch:
@@ -297,6 +303,12 @@ class ScriptedReviews:
 
     def trace_url(self, run_id: uuid.UUID) -> str:
         return f"https://langsmith.test/trace/{run_id}"
+
+    def mirror(self, review: RecordedReview) -> None:
+        if self.mirror_failures > 0:
+            self.mirror_failures -= 1
+            raise ConnectionError("LangSmith is unreachable")
+        self.mirrored.append(review)
 
     def report(
         self, run_id: uuid.UUID, revision: int, status: FixStatus, detail: str | None

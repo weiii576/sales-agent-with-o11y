@@ -8,7 +8,10 @@
       "question": null,
       "next_step": "loop_drafts_fix",
       "gate_failed": false,
-      "simulated_review": false
+      "simulated_review": false,
+      "review_source": "langsmith",
+      "reviewed_by": null,
+      "spot_check": false
     },
     {
       "run_id": "0194f3a0-0000-7000-8000-000000000002",
@@ -18,7 +21,10 @@
       "question": "請問訂單可以選擇宅配貨到付款嗎？",
       "next_step": "owner_approves_answer",
       "gate_failed": false,
-      "simulated_review": true
+      "simulated_review": true,
+      "review_source": "simulator",
+      "reviewed_by": null,
+      "spot_check": false
     },
     {
       "run_id": "0194f3a0-0000-7000-8000-000000000003",
@@ -28,7 +34,10 @@
       "question": "請問耳機類商品的保固期限有多長？",
       "next_step": "owner_merges_pull_request",
       "gate_failed": false,
-      "simulated_review": false
+      "simulated_review": false,
+      "review_source": "admin",
+      "reviewed_by": "weiii576",
+      "spot_check": false
     },
     {
       "run_id": "0194f3a0-0000-7000-8000-000000000004",
@@ -38,7 +47,10 @@
       "question": "請問可以開立三聯式發票嗎？",
       "next_step": "loop_confirms_index",
       "gate_failed": false,
-      "simulated_review": false
+      "simulated_review": false,
+      "review_source": "langsmith",
+      "reviewed_by": null,
+      "spot_check": false
     },
     {
       "run_id": "0194f3a0-0000-7000-8000-000000000005",
@@ -48,7 +60,10 @@
       "question": "請問耳機類商品的保固期限有多長？",
       "next_step": "owner_reindexes",
       "gate_failed": false,
-      "simulated_review": false
+      "simulated_review": false,
+      "review_source": "langsmith",
+      "reviewed_by": null,
+      "spot_check": false
     },
     {
       "run_id": "0194f3a0-0000-7000-8000-000000000006",
@@ -58,7 +73,10 @@
       "question": "請問耳機類商品的保固期限有多長？",
       "next_step": "loop_verifies",
       "gate_failed": false,
-      "simulated_review": false
+      "simulated_review": false,
+      "review_source": "langsmith",
+      "reviewed_by": null,
+      "spot_check": false
     },
     {
       "run_id": "0194f3a0-0000-7000-8000-000000000007",
@@ -68,7 +86,10 @@
       "question": "請問耳機類商品的保固期限有多長？",
       "next_step": null,
       "gate_failed": true,
-      "simulated_review": false
+      "simulated_review": false,
+      "review_source": "langsmith",
+      "reviewed_by": null,
+      "spot_check": false
     },
     {
       "run_id": "0194f3a0-0000-7000-8000-000000000008",
@@ -78,7 +99,10 @@
       "question": "請問耳機類商品的保固期限有多長？",
       "next_step": "reviewer_reviews_again",
       "gate_failed": false,
-      "simulated_review": false
+      "simulated_review": false,
+      "review_source": "langsmith",
+      "reviewed_by": null,
+      "spot_check": false
     },
     {
       "run_id": "0194f3a0-0000-7000-8000-000000000009",
@@ -88,7 +112,10 @@
       "question": "AX-100 是入耳式還是耳罩式？",
       "next_step": null,
       "gate_failed": false,
-      "simulated_review": false
+      "simulated_review": false,
+      "review_source": "admin",
+      "reviewed_by": "weiii576",
+      "spot_check": true
     }
   ]
 }

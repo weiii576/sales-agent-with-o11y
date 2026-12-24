@@ -1,0 +1,19 @@
+{
+  "query": "單筆訂單 10,000 元以下可選擇宅配貨到付款，需加收 30 元手續費。 聯絡 [電話已遮蔽]",
+  "passages": [
+    {
+      "doc_id": "kb/policies/shipping.md",
+      "chunk_id": "shipping-1",
+      "source_type": "doc",
+      "score": 0.72,
+      "content": "# 配送說明\n\n單筆訂單滿新台幣 1,000 元免運費。客服信箱 [email 已遮蔽]"
+    },
+    {
+      "doc_id": "kb/policies/payment.md",
+      "chunk_id": "payment-1",
+      "source_type": "doc",
+      "score": 0.31,
+      "content": "# 付款方式\n\n接受信用卡、ATM 轉帳與超商代碼繳費。"
+    }
+  ]
+}

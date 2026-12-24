@@ -1,3 +1,4 @@
+import json
 import uuid
 from datetime import UTC, datetime
 
@@ -50,7 +51,7 @@ def test_migrations_can_be_rolled_back_and_reapplied(
                 "where table_schema = 'procrastinate'"
             )
         ).scalar_one()
-    assert tables == 11
+    assert tables == 13
     assert index_state_rows == 1
     assert job_tables == 4
 
@@ -111,3 +112,101 @@ def test_nearest_chunk_by_cosine_distance_comes_first(connection: Connection) ->
     ).scalars()
 
     assert list(ordered) == ["near", "far"]
+
+
+def test_migration_to_reviews_keeps_the_cases_and_flags_a_database_already_holds(
+    alembic_config: Config, engine: Engine
+) -> None:
+    by_person, by_simulator, flagged, held = (uuid.uuid4() for _ in range(4))
+    reviewed_at = datetime(2026, 12, 23, 9, 0, tzinfo=UTC)
+    command.downgrade(alembic_config, "0005")
+    try:
+        with engine.begin() as connection:
+            for run_id, failure_type, simulated in (
+                (by_person, "A", False),
+                (by_simulator, "D", True),
+            ):
+                connection.execute(
+                    text(
+                        "insert into review_cases (run_id, failure_type, correction, trace_url, "
+                        "reviewed_at, simulated_review) values (:run_id, :failure_type, "
+                        ":correction, 'https://langsmith.test/trace', :reviewed_at, :simulated)"
+                    ),
+                    {
+                        "run_id": run_id,
+                        "failure_type": failure_type,
+                        "correction": None if simulated else "可以貨到付款。",
+                        "reviewed_at": reviewed_at,
+                        "simulated": simulated,
+                    },
+                )
+            for run_id in (flagged, held):
+                connection.execute(
+                    text(
+                        "insert into turns (run_id, thread_id, message, outcome) values "
+                        "(:run_id, 'thread', '可以貨到付款嗎', cast(:outcome as jsonb))"
+                    ),
+                    {"run_id": run_id, "outcome": json.dumps({"abstained": run_id == flagged})},
+                )
+            connection.execute(
+                text("insert into review_requests (run_id) values (:run_id)"), {"run_id": flagged}
+            )
+            for judge, passed in (("context_sufficiency", True), ("groundedness", False)):
+                connection.execute(
+                    text(
+                        "insert into judge_verdicts (run_id, judge, passed, reason, judge_model, "
+                        "prompt_version) values (:run_id, :judge, :passed, '評審的理由', 'm', 'v')"
+                    ),
+                    {"run_id": flagged, "judge": judge, "passed": passed},
+                )
+            connection.execute(
+                text(
+                    "insert into held_judge_tasks (run_id, task) values "
+                    "(:run_id, cast(:task as jsonb))"
+                ),
+                {
+                    "run_id": held,
+                    "task": json.dumps(
+                        {
+                            "run_id": str(held),
+                            "flagged": False,
+                            "turn": {"question": "q", "answer": "a", "tool_outputs": []},
+                        }
+                    ),
+                },
+            )
+
+        command.upgrade(alembic_config, "head")
+
+        with engine.connect() as connection:
+            reviews = connection.execute(
+                text(
+                    "select c.run_id, r.source::text, r.is_wrong, r.failure_type::text, "
+                    "r.correction, r.reviewed_at, r.reviewed_by from review_cases c "
+                    "join reviews r on r.id = c.review_id order by r.source"
+                )
+            ).all()
+            triggers = connection.execute(
+                text("select run_id, kind::text, reason from review_triggers order by kind")
+            ).all()
+            evidence = connection.execute(
+                text("select evidence from turns where run_id = :run_id"), {"run_id": held}
+            ).scalar_one()
+        assert [tuple(row) for row in reviews] == [
+            (by_person, "langsmith", True, "A", "可以貨到付款。", reviewed_at, None),
+            (by_simulator, "simulator", True, "D", None, reviewed_at, None),
+        ]
+        assert [tuple(row) for row in triggers] == [
+            (flagged, "abstained", None),
+            (flagged, "ungrounded", "評審的理由"),
+        ]
+        assert evidence == {"question": "q", "answer": "a", "tool_outputs": []}
+    finally:
+        command.upgrade(alembic_config, "head")
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "truncate turns, judge_verdicts, held_judge_tasks, review_requests, "
+                    "review_cases, reviews, review_triggers cascade"
+                )
+            )

@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 from langsmith import Client
+from sales_core.db.models import TriggerKind
 from sales_core.feedback.langsmith import LangSmithFeedbackSink, LangSmithReviewQueue, Tracing
 from sales_core.feedback.signals import JudgedBy, ReviewFlag, Signal, SignalKey
 
@@ -57,7 +58,9 @@ def test_feedback_never_extends_trace_retention_and_names_the_project() -> None:
     sink, client = _sink()
 
     sink.write(RUN_ID, Signal(SignalKey.GROUNDEDNESS, 1, "有依據。", JudgedBy("judge-a", "abc123")))
-    sink.flag(RUN_ID, ReviewFlag("answer_relevance = 0", "回覆講的是退貨。"))
+    sink.flag(
+        RUN_ID, ReviewFlag(TriggerKind.IRRELEVANT, "answer_relevance = 0", "回覆講的是退貨。")
+    )
 
     for feedback in client.created:
         assert feedback["extend_trace_retention"] is False
@@ -83,9 +86,19 @@ def test_rewriting_a_score_for_the_same_run_reuses_the_feedback_row() -> None:
 def test_review_flag_is_one_row_per_trigger_whatever_the_reason() -> None:
     sink, client = _sink()
 
-    sink.flag(RUN_ID, ReviewFlag("context_sufficiency = 0", "段落沒有寫貨到付款。"))
-    sink.flag(RUN_ID, ReviewFlag("context_sufficiency = 0", "找不到貨到付款的說明。"))
-    sink.flag(RUN_ID, ReviewFlag("user_score = 0"))
+    sink.flag(
+        RUN_ID,
+        ReviewFlag(
+            TriggerKind.CONTEXT_INSUFFICIENT, "context_sufficiency = 0", "段落沒有寫貨到付款。"
+        ),
+    )
+    sink.flag(
+        RUN_ID,
+        ReviewFlag(
+            TriggerKind.CONTEXT_INSUFFICIENT, "context_sufficiency = 0", "找不到貨到付款的說明。"
+        ),
+    )
+    sink.flag(RUN_ID, ReviewFlag(TriggerKind.THUMBS_DOWN, "user_score = 0"))
 
     ids = [feedback["feedback_id"] for feedback in client.created]
     assert ids[0] == ids[1]

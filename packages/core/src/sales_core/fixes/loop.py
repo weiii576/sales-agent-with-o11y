@@ -46,12 +46,15 @@ from sales_core.fixes.proposals import (
     ticket_proposal,
 )
 from sales_core.fixes.regression import example_path, regression_example, render_example
+from sales_core.fixes.review_log import Applied, ReviewLog, apply_review
 from sales_core.fixes.reviews import (
     FixStatus,
     IncompleteReview,
-    Review,
-    ReviewSource,
+    RecordedReview,
+    ReviewFeed,
+    ReviewMirror,
     StatusSink,
+    TraceLinks,
 )
 from sales_core.fixes.store import ReviewCaseStore, StaleCaseError
 from sales_core.fixes.verification import Verifier
@@ -104,8 +107,11 @@ class Move:
 
 @dataclass
 class LoopReport:
+    imported: int = 0
+    mirrored: int = 0
     opened: list[uuid.UUID] = field(default_factory=list)
     reopened: list[uuid.UUID] = field(default_factory=list)
+    withdrawn: list[uuid.UUID] = field(default_factory=list)
     incomplete: list[IncompleteReview] = field(default_factory=list)
     moves: list[Move] = field(default_factory=list)
     regression_pull_requests: list[str] = field(default_factory=list)
@@ -124,9 +130,11 @@ class FixLoop:
         self,
         *,
         engine: Engine,
-        reviews: ReviewSource,
+        reviews: ReviewFeed | None,
+        trace_links: TraceLinks | None,
+        mirror: ReviewMirror | None,
         status: StatusSink,
-        forge: Forge,
+        forge: Forge | None,
         drafter: Drafter,
         retriever: Retriever,
         verifier: Verifier,
@@ -137,7 +145,10 @@ class FixLoop:
     ) -> None:
         self._engine = engine
         self._store = ReviewCaseStore(engine)
+        self._log = ReviewLog(engine)
         self._reviews = reviews
+        self._trace_links = trace_links
+        self._mirror = mirror
         self._status = status
         self._forge = forge
         self._drafter = drafter
@@ -148,27 +159,36 @@ class FixLoop:
         self._tenant_id = tenant_id
         self._clock = clock
 
-    def run(self) -> LoopReport:
+    def run(self, only: uuid.UUID | None = None) -> LoopReport:
         report = LoopReport()
         with self._exclusive() as acquired:
             if not acquired:
                 report.skipped = "another run of the loop holds the lock"
                 return report
+            if self._reviews is not None:
+                self._attempt(
+                    report, "import reviews from LangSmith", partial(self._import_reviews, report)
+                )
+            if self._mirror is not None:
+                self._attempt(
+                    report, "mirror reviews to LangSmith", partial(self._mirror_reviews, report)
+                )
             self._attempt(
-                report, "read reviews from LangSmith", partial(self._read_reviews, report)
+                report, "open cases from reviews", partial(self._apply_reviews, report, only)
             )
             checked: list[uuid.UUID] = []
-            for run_id in self._store.run_ids():
+            for run_id in self._store.run_ids() if only is None else [only]:
                 self._attempt(
                     report,
                     f"advance case {run_id}",
                     partial(self._advance, run_id, report, checked),
                 )
-            self._attempt(
-                report,
-                "publish regression examples",
-                partial(self._publish_regression_examples, report),
-            )
+            if only is None and self._forge is not None:
+                self._attempt(
+                    report,
+                    "publish regression examples",
+                    partial(self._publish_regression_examples, self._forge, report),
+                )
             if checked and self._gates is not None:
                 self._attempt(
                     report, "run the regression gates", partial(self._gate, report, checked)
@@ -199,40 +219,53 @@ class FixLoop:
             detail = f": {error}" if isinstance(error, _SAFE_TO_PRINT) else ""
             report.errors.append(f"could not {action}: {type(error).__name__}{detail}")
 
-    def _read_reviews(self, report: LoopReport) -> None:
+    def _import_reviews(self, report: LoopReport) -> None:
+        assert self._reviews is not None
         batch = self._reviews.reviews()
         report.incomplete.extend(batch.incomplete)
-        for review in batch.reviews:
+        report.imported += sum(self._log.record_imported(review) for review in batch.reviews)
+
+    def _mirror_reviews(self, report: LoopReport) -> None:
+        assert self._mirror is not None
+        for review in self._log.not_mirrored():
+            self._mirror.mirror(review)
+            self._log.mark_mirrored(review)
+            report.mirrored += 1
+
+    def _apply_reviews(self, report: LoopReport, only: uuid.UUID | None) -> None:
+        if only is None:
+            reviews = self._log.current_reviews()
+        else:
+            current = self._log.current(only)
+            reviews = [] if current is None else [current]
+        for review in reviews:
             self._attempt(
                 report,
-                f"record the review of {review.run_id}",
-                partial(self._record, review, report),
+                f"apply the review of {review.run_id}",
+                partial(self._apply, review, report),
             )
 
-    def _record(self, review: Review, report: LoopReport) -> None:
-        self._store.record_review(review)
-        if review.finding is None:
-            return
-        existing = self._store.get(review.run_id)
-        if existing is None:
-            turn = reviewed_turn(self._engine, review.run_id)
-            self._store.open(
-                review,
-                review.finding,
-                trace_url=self._reviews.trace_url(review.run_id),
-                cited_doc_ids=turn.record.source_doc_ids if turn and turn.record else (),
-            )
-            report.opened.append(review.run_id)
-        elif self._store.reopen_if_reviewed_again(review, review.finding):
-            report.reopened.append(review.run_id)
+    def _apply(self, review: RecordedReview, report: LoopReport) -> None:
+        match apply_review(self._engine, review, self._trace_links):
+            case Applied.OPENED:
+                report.opened.append(review.run_id)
+            case Applied.REVISED:
+                report.reopened.append(review.run_id)
+            case Applied.WITHDRAWN:
+                report.withdrawn.append(review.run_id)
+            case Applied.UNCHANGED:
+                pass
 
     def _advance(self, run_id: uuid.UUID, report: LoopReport, checked: list[uuid.UUID]) -> None:
         case = self._store.get(run_id)
-        assert case is not None, "a listed case exists"
+        if case is None:
+            return
         while not case.is_waiting_or_done:
             moved = self._step(case)
             if moved is None:
-                report.waiting.append(f"{case.run_id}  {case.state.value}, {_waits_for(case)}")
+                report.waiting.append(
+                    f"{case.run_id}  {case.state.value}, {_waits_for(case, self._forge)}"
+                )
                 return
             progress, detail, at = moved
             after = case.moved_to(progress)
@@ -256,7 +289,7 @@ class FixLoop:
             case _:
                 return None
 
-    def _propose(self, case: ReviewCase) -> tuple[Progress, str, None]:
+    def _propose(self, case: ReviewCase) -> tuple[Progress, str, None] | None:
         turn = reviewed_turn(self._engine, case.run_id)
         if case.question is None and turn is not None:
             question = self._drafter.standalone_question(
@@ -265,7 +298,7 @@ class FixLoop:
             self._store.save_question(case, question)
             case = self._store.get(case.run_id) or case
         if case.failure_type not in KNOWLEDGE_TYPES:
-            return self._ticket(case)
+            return None if self._forge is None else self._ticket(self._forge, case)
         if case.question is None:
             return _returned("the turn is not in the database, so its question is unknown")
         if case.correction is None:
@@ -274,11 +307,14 @@ class FixLoop:
             )
         if case.failure_type is FailureType.KNOWLEDGE_GAP:
             return self._propose_answer(case, case.question, case.correction)
-        return self._propose_edit(case, case.question, case.correction)
+        if self._forge is None:
+            return None
+        return self._propose_edit(self._forge, case, case.question, case.correction)
 
-    def _ticket(self, case: ReviewCase) -> tuple[Progress, str, None]:
+    @staticmethod
+    def _ticket(forge: Forge, case: ReviewCase) -> tuple[Progress, str, None]:
         proposal = ticket_proposal(case)
-        issue = self._forge.issue_for(case_marker(case)) or self._forge.open_issue(
+        issue = forge.issue_for(case_marker(case)) or forge.open_issue(
             proposal.title, proposal.body
         )
         return Ticketed(issue.url), issue.url, None
@@ -328,21 +364,21 @@ class FixLoop:
         return sorted(best.values(), key=lambda chunk: -chunk.score)[:DUPLICATES_KEPT]
 
     def _propose_edit(
-        self, case: ReviewCase, question: str, correction: str
+        self, forge: Forge, case: ReviewCase, question: str, correction: str
     ) -> tuple[Progress, str, None]:
         branch = fix_branch(case)
         assert isinstance(case.progress, Confirmed), "only a confirmed case proposes an edit"
         edit = case.progress.edit
         if edit is None:
-            drafted = self._draft_edit(case, question, correction)
+            drafted = self._draft_edit(forge, case, question, correction)
             if isinstance(drafted, str):
                 return _returned(drafted)
             edit = drafted
             self._store.save_drafted_edit(case, edit)
         example = regression_example(case, edit)
-        pull_request = self._forge.pull_request_for(branch)
+        pull_request = forge.pull_request_for(branch)
         if pull_request is None:
-            current = self._forge.read_file(edit.doc_id)
+            current = forge.read_file(edit.doc_id)
             if current is None:
                 return _returned(f"{edit.doc_id} is no longer on the base branch")
             try:
@@ -352,7 +388,7 @@ class FixLoop:
                     f"{edit.doc_id} changed on the base branch after the edit was drafted: {error}"
                 )
             proposal = edit_proposal(case, edit, example)
-            pull_request = self._forge.open_pull_request(
+            pull_request = forge.open_pull_request(
                 branch,
                 proposal.title,
                 proposal.body,
@@ -360,7 +396,9 @@ class FixLoop:
             )
         return Proposed(DocumentFix(edit, pull_request.url)), pull_request.url, None
 
-    def _draft_edit(self, case: ReviewCase, question: str, correction: str) -> DocumentEdit | str:
+    def _draft_edit(
+        self, forge: Forge, case: ReviewCase, question: str, correction: str
+    ) -> DocumentEdit | str:
         candidates = [
             doc_id
             for doc_id in dict.fromkeys(
@@ -374,7 +412,7 @@ class FixLoop:
         documents = [
             Passage(doc_id, content)
             for doc_id in candidates[:CANDIDATE_DOCUMENTS]
-            if (content := self._forge.read_file(doc_id)) is not None
+            if (content := forge.read_file(doc_id)) is not None
         ]
         if not documents:
             return "no source document was found, set expected_doc in the review"
@@ -394,6 +432,8 @@ class FixLoop:
             if entry.status is QaStatus.DRAFT:
                 return None
             return Approved(fix), f"approved by {entry.approved_by}", entry.approved_at
+        if self._forge is None:
+            return None
         pull_request = self._forge.pull_request_for(fix_branch(case))
         if pull_request is None or pull_request.state is PullRequestState.OPEN:
             return None
@@ -415,6 +455,8 @@ class FixLoop:
             }
             if not planned <= {chunk.chunk_id for chunk in chunks}:
                 return None
+        elif self._forge is None:
+            return None
         else:
             merged = self._forge.read_file(fix.edit.doc_id)
             if merged is None:
@@ -449,14 +491,14 @@ class FixLoop:
             row = connection.execute(select(QaEntry).where(QaEntry.id == fix.qa_entry_id)).first()
         return None if row is None else QaEntry(**row._mapping)
 
-    def _publish_regression_examples(self, report: LoopReport) -> None:
+    def _publish_regression_examples(self, forge: Forge, report: LoopReport) -> None:
         self._store.assign_regression_branch(f"regression-examples/{self._clock():%Y%m%d-%H%M%S}")
         for branch, cases in self._store.unpublished_regression_batches().items():
-            pull_request = self._forge.pull_request_for(branch)
+            pull_request = forge.pull_request_for(branch)
             if pull_request is None:
                 proposal = regression_proposal(cases)
                 examples = [regression_example(case) for case in cases]
-                pull_request = self._forge.open_pull_request(
+                pull_request = forge.open_pull_request(
                     branch,
                     proposal.title,
                     proposal.body,
@@ -475,8 +517,17 @@ class FixLoop:
         self._store.save_gates(checked, gates)
 
 
-def _waits_for(case: ReviewCase) -> str:
+NEEDS_GITHUB = "waits for GITHUB_TOKEN"
+
+
+def _waits_for(case: ReviewCase, forge: Forge | None) -> str:
     match case.progress:
+        case Confirmed() if case.failure_type is FailureType.CONTENT_ERROR:
+            return f"{NEEDS_GITHUB} to open the pull request that corrects the document"
+        case Confirmed():
+            return f"{NEEDS_GITHUB} to open the engineering issue"
+        case Proposed(fix=DocumentFix()) | Approved(fix=DocumentFix()) if forge is None:
+            return f"{NEEDS_GITHUB} to read the pull request"
         case Proposed(fix=AnswerFix(qa_entry_id=entry_id)):
             return f"waits for make qa-approve ID={entry_id} BY=<approver>"
         case Proposed(fix=DocumentFix(pull_request_url=url)):

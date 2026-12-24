@@ -68,7 +68,9 @@ class Retriever:
         self._reranker = reranker
         self._config = config or RetrievalConfig()
 
-    def search(self, query: str, tenant_id: str | None = None) -> RetrievalResult:
+    def search(
+        self, query: str, tenant_id: str | None = None, result_count: int | None = None
+    ) -> RetrievalResult:
         config = self._config
         embedding = self._embedder.embed([query])[0]
         distance = Chunk.embedding.cosine_distance(embedding)
@@ -104,6 +106,6 @@ class Retriever:
         ordered = _order(_best_per_passage(candidates), config.answer_priority_threshold)
         return RetrievalResult(
             query=query,
-            chunks=ordered[: config.result_count],
+            chunks=ordered[: result_count or config.result_count],
             candidate_doc_ids=list(dict.fromkeys(chunk.doc_id for chunk in candidates)),
         )

@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import Engine, select, update
 from sqlalchemy.dialects.postgresql import insert
 
-from sales_core.agent.outcome import TurnOutcome
+from sales_core.agent.outcome import Passage, ToolOutput, TurnOutcome
 from sales_core.agent.text import mask_contact_details
 from sales_core.db.models import Turn
 from sales_core.index.embeddings import Embedder
@@ -56,6 +56,35 @@ def turn_record(outcome: TurnOutcome) -> TurnRecord:
     )
 
 
+class TurnEvidence(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    tool_outputs: tuple[ToolOutput, ...]
+    earlier_questions: tuple[str, ...] = ()
+    earlier_tool_outputs: tuple[ToolOutput, ...] = ()
+    passages: tuple[Passage, ...] = ()
+
+
+def _masked(outputs: tuple[ToolOutput, ...]) -> tuple[ToolOutput, ...]:
+    return tuple(
+        ToolOutput(
+            tool=output.tool,
+            arguments=mask_contact_details(output.arguments),
+            content=mask_contact_details(output.content),
+        )
+        for output in outputs
+    )
+
+
+def turn_evidence(outcome: TurnOutcome) -> TurnEvidence:
+    return TurnEvidence(
+        tool_outputs=_masked(outcome.tool_outputs),
+        earlier_questions=tuple(mask_contact_details(text) for text in outcome.earlier_questions),
+        earlier_tool_outputs=_masked(outcome.earlier_tool_outputs),
+        passages=tuple(passage for record in outcome.searches for passage in record.passages),
+    )
+
+
 def reviewed_turn(engine: Engine, run_id: uuid.UUID) -> ReviewedTurn | None:
     with engine.connect() as connection:
         turn = connection.execute(
@@ -94,8 +123,11 @@ class TurnLog:
 
     def close(self, run_id: uuid.UUID, outcome: TurnOutcome) -> None:
         record = turn_record(outcome).model_dump(mode="json")
+        evidence = turn_evidence(outcome).model_dump(mode="json")
         with self._engine.begin() as connection:
-            connection.execute(update(Turn).where(Turn.run_id == run_id).values(outcome=record))
+            connection.execute(
+                update(Turn).where(Turn.run_id == run_id).values(outcome=record, evidence=evidence)
+            )
 
     def exists(self, run_id: uuid.UUID) -> bool:
         with self._engine.connect() as connection:

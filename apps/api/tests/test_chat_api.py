@@ -66,6 +66,8 @@ class Harness:
             feedback=self.sink,
             jobs=self.jobs,
             answers=AnswerIndex(self.engine, embedder, Path("kb"), "test"),
+            retriever=retriever,
+            tracing=None,
         )
 
     def client(self, *replies: AIMessage, verdicts: list[bool] | None = None) -> TestClient:
@@ -221,7 +223,7 @@ def test_thumbs_down_writes_user_score_and_review_request(harness: Harness) -> N
     assert response.status_code == 204
     assert harness.sink.for_run(run_id)[-2:] == [
         Signal(SignalKey.USER_SCORE, 0, "沒有回答到"),
-        Signal(SignalKey.NEEDS_REVIEW, 1, "user_score = 0"),
+        Signal(SignalKey.NEEDS_REVIEW, 1, "user_score = 0：沒有回答到"),
     ]
 
 
