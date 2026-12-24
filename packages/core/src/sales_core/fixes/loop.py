@@ -217,16 +217,13 @@ class FixLoop:
         if existing is None:
             turn = reviewed_turn(self._engine, review.run_id)
             self._store.open(
-                review.run_id,
-                review.reviewed_at,
+                review,
                 review.finding,
                 trace_url=self._reviews.trace_url(review.run_id),
                 cited_doc_ids=turn.record.source_doc_ids if turn and turn.record else (),
             )
             report.opened.append(review.run_id)
-        elif self._store.reopen_if_reviewed_again(
-            review.run_id, review.reviewed_at, review.finding
-        ):
+        elif self._store.reopen_if_reviewed_again(review, review.finding):
             report.reopened.append(review.run_id)
 
     def _advance(self, run_id: uuid.UUID, report: LoopReport, checked: list[uuid.UUID]) -> None:

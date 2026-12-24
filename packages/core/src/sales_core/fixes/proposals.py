@@ -38,6 +38,15 @@ def fix_branch(case: ReviewCase) -> str:
     return f"kb-fix/{case.run_id}-r{case.revision}"
 
 
+def _confirmed(case: ReviewCase) -> str:
+    if case.simulated_review:
+        return (
+            "A simulated review marked in LangSmith (the traffic simulator wrote it from "
+            "the planted-failure list, no person reviewed the answer)"
+        )
+    return "A reviewer confirmed in LangSmith"
+
+
 def _short(case: ReviewCase) -> str:
     return str(case.run_id)[:8]
 
@@ -50,7 +59,7 @@ def _quoted(text: str | None) -> str:
 
 def edit_proposal(case: ReviewCase, edit: DocumentEdit, example: RegressionExample) -> Proposal:
     body = f"""{case_marker(case)}
-A reviewer confirmed in LangSmith that an answer was wrong because this document is wrong (failure type B, content error). This pull request holds the smallest edit that makes the document agree with the reviewer's correction. An LLM drafted the edit from the correction alone. A person reviews and merges it. The bot never merges.
+{_confirmed(case)} that an answer was wrong because this document is wrong (failure type B, content error). This pull request holds the smallest edit that makes the document agree with the reviewer's correction. An LLM drafted the edit from the correction alone. A person reviews and merges it. The bot never merges.
 
 - Trace: {case.trace_url}
 - Document: `{edit.doc_id}`
@@ -85,7 +94,7 @@ def ticket_proposal(case: ReviewCase) -> Proposal:
     name, work = ENGINEERING_WORK[case.failure_type]
     sources = ", ".join(f"`{doc_id}`" for doc_id in case.cited_doc_ids) or "none recorded"
     body = f"""{case_marker(case)}
-A reviewer confirmed in LangSmith that an answer was wrong (failure type {case.failure_type.value}, {name}). {work} The knowledge base does not change for this case.
+{_confirmed(case)} that an answer was wrong (failure type {case.failure_type.value}, {name}). {work} The knowledge base does not change for this case.
 
 - Trace: {case.trace_url}
 - Expected document: {f"`{case.expected_doc}`" if case.expected_doc else "not given"}
@@ -102,12 +111,14 @@ The customer's message and the agent's answer are in the trace. A regression exa
 
 def regression_proposal(cases: Sequence[ReviewCase]) -> Proposal:
     rows = "\n".join(
-        f"| `R-{case.run_id}` | {case.failure_type.value} | {case.trace_url} |" for case in cases
+        f"| `R-{case.run_id}` | {case.failure_type.value} "
+        f"| {'simulator' if case.simulated_review else 'person'} | {case.trace_url} |"
+        for case in cases
     )
     body = f"""Each file adds one reviewer-confirmed wrong answer to the regression examples in `evals/regression/`. The question in each file is a rewritten, standalone phrasing. It is not the customer's message. The answer is the reviewer's correction.
 
-| Example | Failure type | Trace |
-| --- | --- | --- |
+| Example | Failure type | Reviewed by | Trace |
+| --- | --- | --- | --- |
 {rows}
 
 A new example does not gate CI until `make eval-retrieval-baseline` pins it, so this pull request cannot turn the retrieval gate red before the fix is live.

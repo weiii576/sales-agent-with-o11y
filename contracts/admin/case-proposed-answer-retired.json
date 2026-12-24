@@ -6,6 +6,7 @@
   "question": "請問訂單可以選擇宅配貨到付款嗎？",
   "next_step": "loop_returns_case",
   "gate_failed": false,
+  "simulated_review": true,
   "revision": 1,
   "correction": "單筆訂單 10,000 元以下可選擇宅配貨到付款。",
   "expected_doc": null,

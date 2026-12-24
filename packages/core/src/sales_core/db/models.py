@@ -248,6 +248,7 @@ class ReviewCaseRow(Base):
     trace_url: Mapped[str] = mapped_column(Text)
     cited_doc_ids: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
     question: Mapped[str | None] = mapped_column(Text)
+    simulated_review: Mapped[bool] = mapped_column(Boolean, server_default="false")
     document_edit: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     qa_entry_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     pull_request_url: Mapped[str | None] = mapped_column(Text)

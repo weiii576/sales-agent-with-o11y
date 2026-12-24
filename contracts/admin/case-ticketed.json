@@ -6,6 +6,7 @@
   "question": "AX-100 是入耳式還是耳罩式？",
   "next_step": null,
   "gate_failed": false,
+  "simulated_review": false,
   "revision": 1,
   "correction": "規格表沒有列出配戴形式。",
   "expected_doc": null,

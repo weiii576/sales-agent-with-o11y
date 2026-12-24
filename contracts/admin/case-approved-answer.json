@@ -6,6 +6,7 @@
   "question": "請問可以開立三聯式發票嗎？",
   "next_step": "loop_confirms_index",
   "gate_failed": false,
+  "simulated_review": false,
   "revision": 1,
   "correction": "可以，結帳時填寫統一編號。",
   "expected_doc": null,

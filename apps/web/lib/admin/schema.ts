@@ -55,6 +55,7 @@ const caseSummaryShape = {
   question: z.string().nullable(),
   next_step: nextStepSchema.nullable(),
   gate_failed: z.boolean(),
+  simulated_review: z.boolean(),
 };
 
 export const caseSummarySchema = z.object(caseSummaryShape);
