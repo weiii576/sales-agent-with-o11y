@@ -5,6 +5,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sales_core.db.models import IndexState, QaEntry, QaStatus, ReviewCaseRow
+from sales_core.detection.jobs import DetectionJobs
+from sales_core.feedback.langsmith import Tracing
 from sales_core.fixes.answers import (
     AnswerIndex,
     AnswerIndexSyncError,
@@ -14,8 +16,11 @@ from sales_core.fixes.answers import (
     retire_answer,
 )
 from sales_core.fixes.metrics import loop_metrics
+from sales_core.fixes.review_log import ReviewLog, apply_review
+from sales_core.fixes.review_queue import ReviewQueueReader
 from sales_core.fixes.store import ReviewCaseStore
 from sales_core.index.sync import SyncResult
+from sales_core.retrieval.search import Retriever
 from sales_core.settings import Settings
 from sqlalchemy import Engine, select
 
@@ -26,12 +31,23 @@ from sales_api.admin_views import (
     ApproveAnswerRequest,
     CaseDetailView,
     CasesView,
+    KnowledgeSearchRequest,
+    KnowledgeSearchView,
     OverviewView,
+    ReviewQueueView,
+    ReviewSubmittedView,
+    ReviewTurnView,
+    SpotCheckView,
+    SubmitReviewRequest,
     answer_view,
     case_detail_view,
     case_summary_view,
     index_sync_view,
+    knowledge_search_view,
     overview_view,
+    pending_review_view,
+    review_turn_view,
+    review_view,
 )
 
 logger = logging.getLogger(__name__)
@@ -48,6 +64,7 @@ PROXY_HEADERS = (
     "via",
 )
 INDEX_SYNC_FAILED = "index_sync_failed"
+KNOWLEDGE_SEARCH_PASSAGES = 12
 
 
 def _case_run_ids(engine: Engine) -> frozenset[uuid.UUID]:
@@ -98,8 +115,21 @@ def create_admin_router(settings: Settings) -> APIRouter:
     def engine(index: Annotated[AnswerIndex, Depends(answer_index)]) -> Engine:
         return index.engine
 
+    def tracing(request: Request) -> Tracing | None:
+        connected: Tracing | None = request.app.state.services.tracing
+        return connected
+
+    def jobs(request: Request) -> DetectionJobs:
+        queued: DetectionJobs = request.app.state.services.jobs
+        return queued
+
+    def retriever(request: Request) -> Retriever:
+        found: Retriever = request.app.state.services.retriever
+        return found
+
     Index = Annotated[AnswerIndex, Depends(answer_index)]
     Database = Annotated[Engine, Depends(engine)]
+    Traces = Annotated[Tracing | None, Depends(tracing)]
     router = APIRouter(
         prefix=ADMIN_PREFIX,
         dependencies=[Depends(refuse_proxied_request), Depends(require_service_credential)],
@@ -123,17 +153,12 @@ def create_admin_router(settings: Settings) -> APIRouter:
         return HTTPException(status.HTTP_502_BAD_GATEWAY, INDEX_SYNC_FAILED)
 
     @router.get("/overview")
-    def overview(database: Database) -> OverviewView:
+    def overview(database: Database, traces: Traces) -> OverviewView:
         with database.connect() as connection:
             index_version = connection.execute(select(IndexState.index_version)).scalar_one()
-            trace_urls = list(
-                connection.execute(
-                    select(ReviewCaseRow.trace_url)
-                    .order_by(ReviewCaseRow.confirmed_at.desc())
-                    .limit(1)
-                ).scalars()
-            )
-        return overview_view(loop_metrics(database), index_version, trace_urls)
+        return overview_view(
+            loop_metrics(database), index_version, traces.project_url if traces else None
+        )
 
     @router.get("/cases")
     def cases(database: Database) -> CasesView:
@@ -151,6 +176,63 @@ def create_admin_router(settings: Settings) -> APIRouter:
         if record is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "there is no such case")
         return case_detail_view(record, _answer_statuses(database))
+
+    @router.get("/reviews")
+    def reviews(database: Database) -> ReviewQueueView:
+        reader = ReviewQueueReader(database)
+        return ReviewQueueView(
+            pending=[pending_review_view(pending) for pending in reader.pending()],
+            spot_check_available=reader.spot_check_candidate() is not None,
+        )
+
+    @router.get("/reviews/spot-check")
+    def spot_check(database: Database) -> SpotCheckView:
+        return SpotCheckView(run_id=ReviewQueueReader(database).spot_check_candidate())
+
+    @router.get("/reviews/{run_id}")
+    def review_turn(run_id: uuid.UUID, database: Database, traces: Traces) -> ReviewTurnView:
+        turn = ReviewQueueReader(database).turn(run_id)
+        if turn is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "there is no such turn")
+        return review_turn_view(turn, traces.trace_url(run_id) if traces else None)
+
+    @router.post("/reviews/{run_id}")
+    def submit_review(
+        run_id: uuid.UUID,
+        body: SubmitReviewRequest,
+        database: Database,
+        traces: Traces,
+        queued: Annotated[DetectionJobs, Depends(jobs)],
+    ) -> ReviewSubmittedView:
+        reader = ReviewQueueReader(database)
+        if reader.turn(run_id) is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "there is no such turn")
+        review = ReviewLog(database).record_admin(run_id, body.review.finding, body.reviewed_by)
+        applied = apply_review(database, review, traces)
+        try:
+            queued.advance_case(run_id)
+        except Exception as error:
+            logger.error(
+                "the review of %s is recorded but its job was not queued: %s",
+                run_id,
+                type(error).__name__,
+            )
+        case = ReviewCaseStore(database).get(run_id)
+        return ReviewSubmittedView(
+            review=review_view(review),
+            applied=applied,
+            case_state=case.state if case else None,
+            next_run_id=reader.next_pending(),
+        )
+
+    @router.post("/knowledge-search")
+    def knowledge_search(
+        body: KnowledgeSearchRequest, found: Annotated[Retriever, Depends(retriever)]
+    ) -> KnowledgeSearchView:
+        result = found.search(
+            body.query, tenant_id=settings.tenant_id, result_count=KNOWLEDGE_SEARCH_PASSAGES
+        )
+        return knowledge_search_view(body.query, result.chunks)
 
     @router.get("/answers")
     def answers(database: Database) -> AnswersView:

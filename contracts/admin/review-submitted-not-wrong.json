@@ -1,0 +1,16 @@
+{
+  "review": {
+    "source": "admin",
+    "reviewed_by": "weiii576",
+    "reviewed_at": "2026-12-21T04:00:00Z",
+    "simulated": false,
+    "spot_check": false,
+    "is_wrong": false,
+    "failure_type": null,
+    "correction": null,
+    "expected_doc": null
+  },
+  "applied": "unchanged",
+  "case_state": null,
+  "next_run_id": "0194f3a0-0000-7000-8000-000000000303"
+}

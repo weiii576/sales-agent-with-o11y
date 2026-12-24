@@ -4,10 +4,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Engine, Row, func, null, select, update
+from sqlalchemy import Engine, Row, func, null, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
-from sales_core.db.models import CaseState, FailureType, ReviewCaseRow, ReviewRequest
+from sales_core.db.models import CaseState, FailureType, ReviewCaseRow, ReviewRequest, ReviewRow
 from sales_core.fixes.case import (
     AnswerFix,
     Approved,
@@ -24,7 +24,7 @@ from sales_core.fixes.case import (
     Verification,
     Verified,
 )
-from sales_core.fixes.reviews import Review, WrongAnswer
+from sales_core.fixes.reviews import RecordedReview, WrongAnswer, recorded_review
 
 _STEP_COLUMN = {
     CaseState.CONFIRMED: ReviewCaseRow.confirmed_at,
@@ -44,9 +44,11 @@ class StaleCaseError(RuntimeError):
 @dataclass(frozen=True)
 class CaseRecord:
     case: ReviewCase
+    review: RecordedReview
     flagged_at: datetime | None
     reviewed_at: datetime
     reached_at: dict[CaseState, datetime]
+    waits_for_github: bool
     gates: tuple[dict[str, Any], ...]
     regression_pull_request_url: str | None
 
@@ -100,13 +102,15 @@ def _case(row: Row[Any]) -> ReviewCase:
     )
 
 
-def _record(row: Row[Any]) -> CaseRecord:
+def _record(row: Row[Any], review: RecordedReview) -> CaseRecord:
     reached = {state: getattr(row, column.key) for state, column in _STEP_COLUMN.items()}
     return CaseRecord(
         case=_case(row),
+        review=review,
         flagged_at=row.flagged_at,
         reviewed_at=row.reviewed_at,
         reached_at={state: at for state, at in reached.items() if at is not None},
+        waits_for_github=row.waits_for_github,
         gates=tuple(row.gates or ()),
         regression_pull_request_url=row.regression_pull_request_url,
     )
@@ -142,14 +146,6 @@ def _progress_columns(progress: Progress) -> dict[str, Any]:
 class ReviewCaseStore:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
-
-    def record_review(self, review: Review) -> None:
-        with self._engine.begin() as connection:
-            connection.execute(
-                update(ReviewRequest)
-                .where(ReviewRequest.run_id == review.run_id)
-                .values(reviewed_at=review.reviewed_at)
-            )
 
     def flagged_at(self, run_id: uuid.UUID) -> datetime | None:
         with self._engine.connect() as connection:
@@ -188,25 +184,37 @@ class ReviewCaseStore:
                     ReviewCaseRow.confirmed_at.desc(), ReviewCaseRow.run_id
                 )
             ).all()
-        return [_record(row) for row in rows]
+            reviews = {
+                row.id: recorded_review(row)
+                for row in connection.execute(
+                    select(ReviewRow).where(ReviewRow.id.in_(select(ReviewCaseRow.review_id)))
+                )
+            }
+        return [_record(row, reviews[row.review_id]) for row in rows]
 
     def record(self, run_id: uuid.UUID) -> CaseRecord | None:
         with self._engine.connect() as connection:
             row = connection.execute(
                 select(ReviewCaseRow).where(ReviewCaseRow.run_id == run_id)
             ).first()
-        return None if row is None else _record(row)
+            if row is None:
+                return None
+            review = connection.execute(
+                select(ReviewRow).where(ReviewRow.id == row.review_id)
+            ).one()
+        return _record(row, recorded_review(review))
 
     def open(
         self,
-        review: Review,
+        review: RecordedReview,
         finding: WrongAnswer,
         *,
-        trace_url: str,
+        trace_url: str | None,
         cited_doc_ids: Sequence[str],
-    ) -> None:
+    ) -> bool:
         statement = insert(ReviewCaseRow).values(
             run_id=review.run_id,
+            review_id=review.id,
             failure_type=finding.failure_type,
             correction=finding.correction,
             expected_doc=finding.expected_doc,
@@ -216,27 +224,33 @@ class ReviewCaseStore:
             reviewed_at=review.reviewed_at,
             simulated_review=review.simulated,
         )
+        opened = statement.on_conflict_do_nothing().returning(ReviewCaseRow.run_id)
         with self._engine.begin() as connection:
-            connection.execute(statement.on_conflict_do_nothing())
+            return connection.execute(opened).first() is not None
 
-    def reopen_if_reviewed_again(self, review: Review, finding: WrongAnswer) -> bool:
+    def revise_if_reviewed_again(self, review: RecordedReview, finding: WrongAnswer) -> bool:
         statement = (
             update(ReviewCaseRow)
             .where(
                 ReviewCaseRow.run_id == review.run_id,
-                ReviewCaseRow.state == CaseState.RETURNED,
+                ReviewCaseRow.state.in_([CaseState.RETURNED, CaseState.CONFIRMED]),
                 ReviewCaseRow.reviewed_at < review.reviewed_at,
-                ReviewCaseRow.returned_at < review.reviewed_at,
+                or_(
+                    ReviewCaseRow.returned_at.is_(None),
+                    ReviewCaseRow.returned_at < review.reviewed_at,
+                ),
             )
             .values(
                 state=CaseState.CONFIRMED,
                 revision=ReviewCaseRow.revision + 1,
+                review_id=review.id,
                 failure_type=finding.failure_type,
                 correction=finding.correction,
                 expected_doc=finding.expected_doc,
                 reviewed_at=review.reviewed_at,
                 simulated_review=review.simulated,
                 confirmed_at=func.now(),
+                waits_for_github=False,
                 document_edit=null(),
                 qa_entry_id=None,
                 pull_request_url=None,
@@ -255,6 +269,40 @@ class ReviewCaseStore:
         )
         with self._engine.begin() as connection:
             return connection.execute(statement).rowcount == 1
+
+    def withdraw_if_judged_not_wrong(self, review: RecordedReview, reason: str) -> bool:
+        statement = (
+            update(ReviewCaseRow)
+            .where(
+                ReviewCaseRow.run_id == review.run_id,
+                ReviewCaseRow.state == CaseState.CONFIRMED,
+                ReviewCaseRow.reviewed_at < review.reviewed_at,
+            )
+            .values(
+                state=CaseState.RETURNED,
+                review_id=review.id,
+                reviewed_at=review.reviewed_at,
+                simulated_review=review.simulated,
+                returned_reason=reason,
+                returned_at=func.now(),
+                waits_for_github=False,
+                document_edit=null(),
+            )
+        )
+        with self._engine.begin() as connection:
+            return connection.execute(statement).rowcount == 1
+
+    def mark_waiting_for_github(self, case: ReviewCase) -> None:
+        with self._engine.begin() as connection:
+            connection.execute(
+                update(ReviewCaseRow)
+                .where(
+                    ReviewCaseRow.run_id == case.run_id,
+                    ReviewCaseRow.state == case.state,
+                    ReviewCaseRow.revision == case.revision,
+                )
+                .values(waits_for_github=True)
+            )
 
     def save_question(self, case: ReviewCase, question: str) -> None:
         with self._engine.begin() as connection:
@@ -280,6 +328,7 @@ class ReviewCaseStore:
         values = _progress_columns(after.progress)
         if after.state is not before.state:
             values["state"] = after.state
+            values["waits_for_github"] = False
             values[_STEP_COLUMN[after.state].key] = at or func.now()
         statement = (
             update(ReviewCaseRow)

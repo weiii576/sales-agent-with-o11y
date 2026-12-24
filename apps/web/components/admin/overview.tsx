@@ -1,7 +1,12 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { CASE_STATE_LABEL, FAILURE_TYPE_LABEL, needsOwner } from "@/lib/admin/copy";
+import {
+  ANNOTATION_QUEUE_COPY,
+  CASE_STATE_LABEL,
+  FAILURE_TYPE_LABEL,
+  needsOwner,
+} from "@/lib/admin/copy";
 import { formatDays, formatPercent, formatTaipeiTime } from "@/lib/admin/format";
 import type { LinkHosts } from "@/lib/admin/links";
 import type { CaseSummary, Overview } from "@/lib/admin/schema";
@@ -75,7 +80,13 @@ function FailureTypes({ overview }: { overview: Overview }) {
 function Backlog({ overview, linkHosts }: { overview: Overview; linkHosts: LinkHosts }) {
   return (
     <Section title="待審積壓">
-      <Figure value={String(overview.review_backlog)} unit="輪對話" />
+      <Link
+        href="/admin/reviews"
+        aria-label={`待審核 ${overview.review_backlog} 輪對話，到待審核頁`}
+        className={`inline-block underline-offset-4 hover:underline ${FOCUS_RING}`}
+      >
+        <Figure value={String(overview.review_backlog)} unit="輪對話" />
+      </Link>
       <Basis>
         已被標記、還沒有人審核的對話。
         {overview.oldest_unreviewed_at
@@ -83,9 +94,10 @@ function Backlog({ overview, linkHosts }: { overview: Overview; linkHosts: LinkH
           : "目前沒有等待審核的對話。"}
       </Basis>
       {overview.annotation_queues_url ? (
-        <p className="mt-2 text-xs text-muted-foreground">
+        <p className="mt-2 text-xs leading-5 text-muted-foreground">
+          {ANNOTATION_QUEUE_COPY}{" "}
           <ExternalLink url={overview.annotation_queues_url} hosts={linkHosts}>
-            到 LangSmith 的標註佇列審核
+            到 LangSmith 的標註佇列
           </ExternalLink>
         </p>
       ) : null}
@@ -191,8 +203,11 @@ export function OverviewPanel({
     <div className="space-y-4">
       {overview.case_count === 0 ? (
         <EmptyState title="還沒有任何案例">
-          審核者在 LangSmith 的標註佇列確認一輪對話答錯之後，執行 <Code>make loop</Code>
-          ，案例就會出現在這裡。下面的數字會跟著開始累積。
+          在{" "}
+          <Link href="/admin/reviews" className={`underline underline-offset-4 ${FOCUS_RING}`}>
+            待審核
+          </Link>{" "}
+          確認一輪對話答錯之後，案例就會出現在這裡。下面的數字會跟著開始累積。
         </EmptyState>
       ) : null}
       <OwnerQueue cases={cases} />

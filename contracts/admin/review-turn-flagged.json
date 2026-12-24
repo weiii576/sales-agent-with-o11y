@@ -1,0 +1,95 @@
+{
+  "run_id": "0194f3a0-0000-7000-8000-000000000301",
+  "asked_at": "2026-12-20T21:30:00Z",
+  "flagged_at": "2026-12-20T22:00:00Z",
+  "waits_for_review": true,
+  "message": "那可以貨到付款嗎？回信到 [email 已遮蔽]",
+  "earlier_messages": [
+    "我叫王小明，電話 [電話已遮蔽]，想問付款方式"
+  ],
+  "answer": "很抱歉，目前的資料沒有提到貨到付款，需要幫您轉接真人客服嗎？",
+  "abstained": true,
+  "cited_doc_ids": [],
+  "retrieved_doc_ids": [
+    "kb/policies/payment.md",
+    "kb/policies/shipping.md"
+  ],
+  "evidence_stored": true,
+  "tool_outputs": [
+    {
+      "tool": "search_knowledge",
+      "arguments": "{\"query\": \"是否提供貨到付款\"}",
+      "content": "[K1]\n# 付款方式\n\n接受信用卡、ATM 轉帳與超商代碼繳費。\n\n[K2]\n# 配送說明\n\n單筆訂單滿新台幣 1,000 元免運費。客服信箱 [email 已遮蔽]"
+    }
+  ],
+  "earlier_tool_outputs": [
+    {
+      "tool": "search_knowledge",
+      "arguments": "{\"query\": \"付款方式\"}",
+      "content": "[K1]\n# 付款方式\n\n接受信用卡、ATM 轉帳與超商代碼繳費。"
+    }
+  ],
+  "passages": [
+    {
+      "marker": "K1",
+      "doc_id": "kb/policies/payment.md",
+      "chunk_id": "payment-1",
+      "title": "付款方式",
+      "score": 0.41,
+      "cited": false
+    },
+    {
+      "marker": "K2",
+      "doc_id": "kb/policies/shipping.md",
+      "chunk_id": "shipping-1",
+      "title": "配送說明",
+      "score": 0.12,
+      "cited": false
+    }
+  ],
+  "opinions": [
+    {
+      "judge": "context_sufficiency",
+      "passed": false,
+      "reason": "段落沒有提到貨到付款。",
+      "judge_model": "Qwen/Qwen4-Max"
+    },
+    {
+      "judge": "groundedness",
+      "passed": true,
+      "reason": "回覆沒有超出段落。",
+      "judge_model": "Qwen/Qwen4-Max"
+    },
+    {
+      "judge": "answer_relevance",
+      "passed": true,
+      "reason": "回覆有回應問題。",
+      "judge_model": "Qwen/Qwen4-Max"
+    }
+  ],
+  "triggers": [
+    {
+      "kind": "thumbs_down",
+      "reason": "根本沒回答，請打 [電話已遮蔽]"
+    },
+    {
+      "kind": "rephrased",
+      "reason": null
+    },
+    {
+      "kind": "escalated",
+      "reason": null
+    },
+    {
+      "kind": "abstained",
+      "reason": null
+    },
+    {
+      "kind": "context_insufficient",
+      "reason": "段落沒有提到貨到付款。"
+    }
+  ],
+  "trace_url": "https://aws.smith.langchain.com/o/00000000-0000-4000-8000-0000000000aa/projects/p/00000000-0000-4000-8000-0000000000bb/trace/0194f3a0-0000-7000-8000-000000000301/run/0194f3a0-0000-7000-8000-000000000301",
+  "reviews": [],
+  "case_state": null
+}

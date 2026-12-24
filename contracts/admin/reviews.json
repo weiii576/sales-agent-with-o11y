@@ -1,0 +1,56 @@
+{
+  "pending": [
+    {
+      "run_id": "0194f3a0-0000-7000-8000-000000000303",
+      "flagged_at": "2026-12-20T20:00:00Z",
+      "message": "發票可以開統編嗎",
+      "answer": "可以。",
+      "triggers": []
+    },
+    {
+      "run_id": "0194f3a0-0000-7000-8000-000000000301",
+      "flagged_at": "2026-12-20T22:00:00Z",
+      "message": "那可以貨到付款嗎？回信到 [email 已遮蔽]",
+      "answer": "很抱歉，目前的資料沒有提到貨到付款，需要幫您轉接真人客服嗎？",
+      "triggers": [
+        {
+          "kind": "thumbs_down",
+          "reason": "根本沒回答，請打 [電話已遮蔽]"
+        },
+        {
+          "kind": "rephrased",
+          "reason": null
+        },
+        {
+          "kind": "escalated",
+          "reason": null
+        },
+        {
+          "kind": "abstained",
+          "reason": null
+        },
+        {
+          "kind": "context_insufficient",
+          "reason": "段落沒有提到貨到付款。"
+        }
+      ]
+    },
+    {
+      "run_id": "0194f3a0-0000-7000-8000-000000000302",
+      "flagged_at": "2026-12-20T23:00:00Z",
+      "message": "AX-200 多少錢？保固多久？",
+      "answer": "AX-200 售價 3,290 元，保固 24 個月 [K1]。",
+      "triggers": [
+        {
+          "kind": "ungrounded",
+          "reason": "段落寫 12 個月，回覆說 24 個月。"
+        },
+        {
+          "kind": "irrelevant",
+          "reason": "回覆沒有回答顧客問的事。"
+        }
+      ]
+    }
+  ],
+  "spot_check_available": true
+}

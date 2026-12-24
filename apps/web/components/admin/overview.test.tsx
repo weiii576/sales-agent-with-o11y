@@ -64,13 +64,24 @@ describe("overview", () => {
     expect(screen.getByText("javascript:alert(1)")).toBeTruthy();
   });
 
-  it("links to the LangSmith annotation queues", () => {
+  it("links to the LangSmith annotation queues and says what they are still for", () => {
     show("overview", "cases");
     expect(
-      screen.getByRole("link", { name: /到 LangSmith 的標註佇列審核/ }).getAttribute("href"),
+      screen.getByRole("link", { name: /到 LangSmith 的標註佇列/ }).getAttribute("href"),
     ).toBe(
       "https://aws.smith.langchain.com/o/00000000-0000-4000-8000-0000000000aa/annotation-queues",
     );
+    const backlog = section("待審積壓").textContent;
+    expect(backlog).toContain("第二個入口");
+    expect(backlog).toContain("會被匯入");
+    expect(backlog).toContain("以最新的一次審核為準");
+  });
+
+  it("links the backlog number to the review list", () => {
+    show("overview", "cases");
+    const link = within(section("待審積壓")).getByRole("link", { name: /待審核 2 輪對話/ });
+    expect(link.getAttribute("href")).toBe("/admin/reviews");
+    expect(link.textContent).toContain("2");
   });
 
   it("lists the cases that wait for the owner, and only those", () => {

@@ -1,0 +1,16 @@
+{
+  "review": {
+    "source": "admin",
+    "reviewed_by": "weiii576",
+    "reviewed_at": "2026-12-21T04:00:00Z",
+    "simulated": false,
+    "spot_check": false,
+    "is_wrong": true,
+    "failure_type": "A",
+    "correction": "單筆訂單 10,000 元以下可選擇宅配貨到付款，需加收 30 元手續費。",
+    "expected_doc": null
+  },
+  "applied": "opened",
+  "case_state": "confirmed",
+  "next_run_id": "0194f3a0-0000-7000-8000-000000000303"
+}

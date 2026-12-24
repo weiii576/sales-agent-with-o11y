@@ -80,7 +80,36 @@ describe("case table", () => {
     render(<CaseTable cases={cases} now={NOW} />);
 
     expect(screen.getByText("還沒有任何案例")).toBeTruthy();
-    expect(screen.getByText("make loop")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "待審核" }).getAttribute("href")).toBe(
+      "/admin/reviews",
+    );
     expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("says where each review came from, who wrote it, and whether it was a spot check", () => {
+    const { cases } = casesSchema.parse(fixture("cases"));
+    render(<CaseTable cases={cases} now={NOW} />);
+
+    const rows = screen.getAllByRole("row").slice(1);
+    const described = rows.map((row, index) => ({
+      source: cases[index].review_source,
+      shown: within(row).getByRole("rowheader").textContent ?? "",
+    }));
+    const LABEL = { admin: "後台", langsmith: "LangSmith", simulator: "模擬器" } as const;
+    for (const { source, shown } of described) expect(shown).toContain(LABEL[source]);
+    const byAdmin = rows.filter((row) => within(row).queryByText("weiii576") !== null);
+    expect(byAdmin).toHaveLength(cases.filter((entry) => entry.reviewed_by !== null).length);
+    const spotChecked = rows.filter((row) => within(row).queryByText("抽查") !== null);
+    expect(spotChecked.map((row) => within(row).getByRole("link").getAttribute("href"))).toEqual(
+      cases.filter((entry) => entry.spot_check).map((entry) => `/admin/cases/${entry.run_id}`),
+    );
+    expect(spotChecked).toHaveLength(1);
+  });
+
+  it("says a case waits for the GitHub token", () => {
+    const { cases } = casesSchema.parse(fixture("cases"));
+    const waiting = { ...cases[0], failure_type: "B", next_step: "owner_sets_github_token" } as const;
+    render(<CaseTable cases={[waiting]} now={NOW} />);
+    expect(screen.getAllByText("等你設定 GITHUB_TOKEN").length).toBeGreaterThan(0);
   });
 });

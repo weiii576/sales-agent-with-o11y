@@ -9,9 +9,11 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     Enum,
+    ForeignKey,
     Index,
     Integer,
     Text,
+    UniqueConstraint,
     Uuid,
     func,
 )
@@ -52,6 +54,22 @@ class CaseState(enum.StrEnum):
     VERIFIED = "verified"
     RETURNED = "returned"
     TICKETED = "ticketed"
+
+
+class ReviewSource(enum.StrEnum):
+    ADMIN = "admin"
+    LANGSMITH = "langsmith"
+    SIMULATOR = "simulator"
+
+
+class TriggerKind(enum.StrEnum):
+    THUMBS_DOWN = "thumbs_down"
+    REPHRASED = "rephrased"
+    ESCALATED = "escalated"
+    ABSTAINED = "abstained"
+    CONTEXT_INSUFFICIENT = "context_insufficient"
+    UNGROUNDED = "ungrounded"
+    IRRELEVANT = "irrelevant"
 
 
 def _enum(enum_class: type[enum.StrEnum], name: str) -> Enum:
@@ -159,6 +177,7 @@ class Turn(Base):
     message: Mapped[str] = mapped_column(Text)
     embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIMENSIONS))
     outcome: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    evidence: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )
@@ -193,6 +212,61 @@ class ReviewRequest(Base):
     )
     queued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ReviewTriggerRow(Base):
+    __tablename__ = "review_triggers"
+
+    run_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    kind: Mapped[TriggerKind] = mapped_column(_enum(TriggerKind, "trigger_kind"), primary_key=True)
+    reason: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ReviewRow(Base):
+    __tablename__ = "reviews"
+    __table_args__ = (
+        CheckConstraint(
+            "is_wrong OR (failure_type IS NULL AND correction IS NULL AND expected_doc IS NULL)",
+            name="ck_reviews_not_wrong_has_no_finding",
+        ),
+        CheckConstraint(
+            "NOT is_wrong OR failure_type IS NOT NULL", name="ck_reviews_wrong_has_failure_type"
+        ),
+        CheckConstraint(
+            "source <> 'admin' OR failure_type IS NULL OR failure_type NOT IN ('A', 'B') "
+            "OR correction IS NOT NULL",
+            name="ck_reviews_admin_knowledge_fix_has_correction",
+        ),
+        CheckConstraint(
+            "(source = 'admin') = (reviewed_by IS NOT NULL)",
+            name="ck_reviews_reviewer_only_for_admin",
+        ),
+        CheckConstraint(
+            "source = 'admin' OR NOT spot_check", name="ck_reviews_spot_check_by_admin"
+        ),
+        CheckConstraint(
+            "source = 'admin' OR mirrored_at IS NULL", name="ck_reviews_mirror_only_for_admin"
+        ),
+        UniqueConstraint("run_id", "source", "reviewed_at", name="uq_reviews_run_source_time"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(Uuid, index=True)
+    is_wrong: Mapped[bool] = mapped_column(Boolean)
+    failure_type: Mapped[FailureType | None] = mapped_column(_enum(FailureType, "failure_type"))
+    correction: Mapped[str | None] = mapped_column(Text)
+    expected_doc: Mapped[str | None] = mapped_column(Text)
+    source: Mapped[ReviewSource] = mapped_column(_enum(ReviewSource, "review_source"))
+    reviewed_by: Mapped[str | None] = mapped_column(Text)
+    spot_check: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    reviewed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    mirrored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 _HAS_FIX_TARGET = (
@@ -245,10 +319,14 @@ class ReviewCaseRow(Base):
     )
     correction: Mapped[str | None] = mapped_column(Text)
     expected_doc: Mapped[str | None] = mapped_column(Text)
-    trace_url: Mapped[str] = mapped_column(Text)
+    trace_url: Mapped[str | None] = mapped_column(Text)
     cited_doc_ids: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
     question: Mapped[str | None] = mapped_column(Text)
     simulated_review: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    review_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("reviews.id", name="fk_review_cases_review")
+    )
+    waits_for_github: Mapped[bool] = mapped_column(Boolean, server_default="false")
     document_edit: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     qa_entry_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     pull_request_url: Mapped[str | None] = mapped_column(Text)

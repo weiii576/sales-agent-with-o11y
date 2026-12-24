@@ -7,10 +7,13 @@
   "next_step": "owner_merges_pull_request",
   "gate_failed": false,
   "simulated_review": false,
+  "review_source": "admin",
+  "reviewed_by": "weiii576",
+  "spot_check": false,
   "revision": 1,
   "correction": "耳機類產品保固 18 個月。",
   "expected_doc": "kb/policies/warranty-earphones.md",
-  "trace_url": "https://aws.smith.langchain.com/o/00000000-0000-4000-8000-0000000000aa/projects/p/00000000-0000-4000-8000-0000000000bb/r/0194f3a0-0000-7000-8000-000000000003?trace_id=0194f3a0-0000-7000-8000-000000000003",
+  "trace_url": "https://aws.smith.langchain.com/o/00000000-0000-4000-8000-0000000000aa/projects/p/00000000-0000-4000-8000-0000000000bb/trace/0194f3a0-0000-7000-8000-000000000003/run/0194f3a0-0000-7000-8000-000000000003",
   "cited_doc_ids": [
     "kb/policies/warranty-earphones.md"
   ],

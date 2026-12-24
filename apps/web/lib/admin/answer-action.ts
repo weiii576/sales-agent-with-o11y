@@ -34,7 +34,7 @@ export type AnswerActionState =
 
 export const IDLE_ANSWER_ACTION: AnswerActionState = { status: "idle" };
 
-const FAILURE_BY_ACCESS = {
+export const FAILURE_BY_ACCESS = {
   anonymous: "signed_out",
   forbidden: "forbidden",
 } as const;

@@ -13,12 +13,12 @@ from sales_core.agent.runner import Agent, make_chat_model
 from sales_core.agent.tools import AgentTools
 from sales_core.db.engine import make_engine
 from sales_core.deepinfra import make_client
-from sales_core.feedback.langsmith import connect_tracing
+from sales_core.feedback.langsmith import LangSmithReviewQueue, connect_tracing, find_queue_id
 from sales_core.fixes.drafting import Drafter
-from sales_core.fixes.forge import GitHubForge, make_github_client
+from sales_core.fixes.forge import Forge, GitHubForge, make_github_client
 from sales_core.fixes.loop import FixLoop, GateResult, LoopReport
 from sales_core.fixes.metrics import describe_metrics, loop_metrics
-from sales_core.fixes.reviews import LangSmithReviews
+from sales_core.fixes.reviews import DiscardingStatusSink, LangSmithReviews
 from sales_core.fixes.verification import AgentVerifier
 from sales_core.index.embeddings import DeepInfraEmbedder
 from sales_core.judging.deepinfra import DeepInfraJudgeModel
@@ -59,33 +59,58 @@ class EvalScriptGates:
 
 def missing_requirements(settings: Settings) -> list[str]:
     needs = {
-        "LANGSMITH_API_KEY, to read the reviews and write kb_fix_status": (
-            settings.langsmith_api_key
-        ),
-        "GITHUB_TOKEN, to open pull requests and issues": settings.github_token,
         "DEEPINFRA_API_KEY, to draft fixes and verify them": settings.deepinfra_api_key,
     }
     return [need for need, value in needs.items() if value is None]
 
 
+def limits(settings: Settings) -> list[str]:
+    absent = {
+        "LANGSMITH_API_KEY is not set: reviews come from the admin console only, "
+        "and kb_fix_status is not written to the trace": settings.langsmith_api_key,
+        "GITHUB_TOKEN is not set: knowledge gaps (type A) are fixed, content errors (type B) "
+        "and engineering issues (types C, D, E) wait as confirmed cases": settings.github_token,
+    }
+    return [limit for limit, value in absent.items() if value is None]
+
+
+def _langsmith_reviews(settings: Settings) -> LangSmithReviews | None:
+    tracing = connect_tracing(settings)
+    if tracing is None:
+        return None
+    queue_id = find_queue_id(tracing, settings.review_queue_name)
+    queue = (
+        None
+        if queue_id is None
+        else LangSmithReviewQueue(tracing, queue_id, settings.review_extends_trace_retention)
+    )
+    return LangSmithReviews(tracing, queue)
+
+
 @contextmanager
 def production_loop(settings: Settings, root: Path) -> Iterator[FixLoop | None]:
-    if missing_requirements(settings):
+    if settings.deepinfra_api_key is None:
         yield None
         return
-    assert settings.deepinfra_api_key and settings.github_token, "checked above"
-    tracing = connect_tracing(settings)
-    assert tracing is not None, "checked above"
     key = settings.deepinfra_api_key.get_secret_value()
     engine = make_engine(settings)
     models = make_client(key)
-    github = make_github_client(settings.github_token.get_secret_value())
+    github = (
+        make_github_client(settings.github_token.get_secret_value())
+        if settings.github_token
+        else None
+    )
+    forge: Forge | None = (
+        GitHubForge(github, settings.github_repository, settings.github_base_branch)
+        if github
+        else None
+    )
     retriever = Retriever(
         engine,
         DeepInfraEmbedder(key, settings.embedding_model, client=models),
         DeepInfraReranker(key, settings.rerank_model, client=models),
     )
-    reviews = LangSmithReviews(tracing)
+    reviews = _langsmith_reviews(settings)
     gates_available = settings.loop_runs_regression_gates and all(
         (root / script).is_file() for script in GATE_SCRIPTS.values()
     )
@@ -93,8 +118,10 @@ def production_loop(settings: Settings, root: Path) -> Iterator[FixLoop | None]:
         yield FixLoop(
             engine=engine,
             reviews=reviews,
-            status=reviews,
-            forge=GitHubForge(github, settings.github_repository, settings.github_base_branch),
+            trace_links=reviews,
+            mirror=reviews,
+            status=reviews or DiscardingStatusSink(),
+            forge=forge,
             drafter=Drafter(DeepInfraJudgeModel(models, settings.drafting_model)),
             retriever=retriever,
             verifier=AgentVerifier(
@@ -114,7 +141,8 @@ def production_loop(settings: Settings, root: Path) -> Iterator[FixLoop | None]:
             tenant_id=settings.tenant_id,
         )
     finally:
-        github.close()
+        if github is not None:
+            github.close()
         models.close()
         engine.dispose()
 
@@ -123,7 +151,10 @@ def describe_report(report: LoopReport) -> str:
     if report.skipped:
         return f"the loop did nothing: {report.skipped}"
     lines = [
-        f"new cases: {len(report.opened)}, reopened after a new review: {len(report.reopened)}"
+        f"reviews imported from LangSmith: {report.imported}, "
+        f"mirrored to LangSmith: {report.mirrored}",
+        f"new cases: {len(report.opened)}, reopened after a new review: {len(report.reopened)}, "
+        f"withdrawn by a not-wrong review: {len(report.withdrawn)}",
     ]
     lines.extend(
         f"  incomplete review of {review.run_id}: {review.problem}" for review in report.incomplete
@@ -152,6 +183,8 @@ def main() -> None:
         print("the loop did nothing. It needs:")
         for need in missing:
             print(f"  {need}")
+    for limit in limits(settings):
+        print(f"note: {limit}")
     with production_loop(settings, Path.cwd()) as loop:
         if loop is not None:
             print(describe_report(loop.run()))

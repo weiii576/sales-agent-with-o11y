@@ -145,7 +145,7 @@ class ReviewCase:
     failure_type: FailureType
     correction: str | None
     expected_doc: str | None
-    trace_url: str
+    trace_url: str | None
     cited_doc_ids: tuple[str, ...]
     question: str | None
     progress: Progress

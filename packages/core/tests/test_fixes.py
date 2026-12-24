@@ -47,7 +47,9 @@ from sales_core.fixes.reviews import (
     FixStatus,
     IncompleteReview,
     LangSmithReviews,
+    ReviewBatch,
     WrongAnswer,
+    mirror_feedback_id,
     parse_reviews,
 )
 from sales_core.judging.deepinfra import DeepInfraJudgeModel
@@ -154,7 +156,7 @@ def test_review_stays_marked_simulated_while_any_current_value_came_from_the_sim
     assert batch.reviews[0].simulated is True
 
 
-def test_review_a_person_redid_in_full_is_no_longer_marked_simulated() -> None:
+def test_review_a_person_redid_is_a_second_review_that_is_not_simulated() -> None:
     batch = parse_reviews(
         [
             _record("is_wrong", score=1, value="是", comment=SIMULATED),
@@ -164,7 +166,20 @@ def test_review_a_person_redid_in_full_is_no_longer_marked_simulated() -> None:
         ]
     )
 
-    assert batch.reviews[0].simulated is False
+    assert [(review.simulated, review.finding) for review in batch.reviews] == [
+        (True, WrongAnswer(FailureType.KNOWLEDGE_GAP, None, None)),
+        (False, WrongAnswer(FailureType.CONTENT_ERROR, None, None)),
+    ]
+
+
+def test_feedback_that_mirrors_a_review_made_in_the_console_is_not_read_as_a_review() -> None:
+    mirrored = [
+        FeedbackRecord(RUN_ID, key, 1, "是", NOW, id=mirror_feedback_id(RUN_ID, key))
+        for key in ("is_wrong", "failure_type")
+    ]
+
+    assert parse_reviews(mirrored) == ReviewBatch((), ())
+    assert len(parse_reviews([*mirrored, _record("is_wrong", score=0, value="否")]).reviews) == 1
 
 
 def test_failure_type_is_read_from_its_number_when_the_label_is_missing() -> None:
@@ -221,6 +236,7 @@ class FeedbackClient:
 
 def _feedback(key: str, session_id: uuid.UUID, **values: Any) -> SimpleNamespace:
     return SimpleNamespace(
+        id=uuid.uuid4(),
         run_id=RUN_ID,
         key=key,
         score=values.get("score"),
@@ -618,7 +634,7 @@ def test_closed_turn_keeps_what_the_answer_cited_and_retrieved(clean_database: E
     assert reviewed_turn(clean_database, uuid.uuid4()) is None
 
 
-def test_loop_is_inert_and_says_what_it_needs_when_keys_are_missing(
+def test_loop_is_inert_without_the_model_key_and_says_so(
     clean_database: Engine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     settings = Settings(
@@ -636,15 +652,27 @@ def test_loop_is_inert_and_says_what_it_needs_when_keys_are_missing(
 
     printed = capsys.readouterr().out
     assert "the loop did nothing. It needs:" in printed
-    assert "LANGSMITH_API_KEY" in printed and "GITHUB_TOKEN" in printed
+    assert "DEEPINFRA_API_KEY" in printed
     assert "review backlog: 0 flagged and not reviewed" in printed
 
 
-def test_one_missing_key_is_enough_to_keep_the_loop_inert() -> None:
+def test_loop_runs_without_langsmith_and_github_and_says_what_that_limits(
+    clean_database: Engine,
+) -> None:
     settings = Settings(
-        _env_file=None, langsmith_api_key="x", deepinfra_api_key="y", github_token=""
+        _env_file=None,
+        database_url=clean_database.url.render_as_string(hide_password=False),
+        langsmith_api_key="",
+        deepinfra_api_key="y",
+        github_token="",
     )
 
-    assert cli.missing_requirements(settings) == ["GITHUB_TOKEN, to open pull requests and issues"]
+    assert cli.missing_requirements(settings) == []
+    assert [limit.split(" is not set")[0] for limit in cli.limits(settings)] == [
+        "LANGSMITH_API_KEY",
+        "GITHUB_TOKEN",
+    ]
     with cli.production_loop(settings, Path.cwd()) as loop:
-        assert loop is None
+        assert loop is not None
+        report = loop.run()
+    assert (report.skipped, report.errors) == (None, [])

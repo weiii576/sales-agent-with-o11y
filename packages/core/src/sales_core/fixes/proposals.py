@@ -41,10 +41,14 @@ def fix_branch(case: ReviewCase) -> str:
 def _confirmed(case: ReviewCase) -> str:
     if case.simulated_review:
         return (
-            "A simulated review marked in LangSmith (the traffic simulator wrote it from "
-            "the planted-failure list, no person reviewed the answer)"
+            "A simulated review (the traffic simulator wrote it from the planted-failure list, "
+            "no person reviewed the answer) marked"
         )
-    return "A reviewer confirmed in LangSmith"
+    return "A reviewer confirmed"
+
+
+def _trace(case: ReviewCase) -> str:
+    return case.trace_url or f"not recorded, tracing was off. The run is `{case.run_id}`"
 
 
 def _short(case: ReviewCase) -> str:
@@ -61,7 +65,7 @@ def edit_proposal(case: ReviewCase, edit: DocumentEdit, example: RegressionExamp
     body = f"""{case_marker(case)}
 {_confirmed(case)} that an answer was wrong because this document is wrong (failure type B, content error). This pull request holds the smallest edit that makes the document agree with the reviewer's correction. An LLM drafted the edit from the correction alone. A person reviews and merges it. The bot never merges.
 
-- Trace: {case.trace_url}
+- Trace: {_trace(case)}
 - Document: `{edit.doc_id}`
 
 ## Reviewer's correction
@@ -96,7 +100,7 @@ def ticket_proposal(case: ReviewCase) -> Proposal:
     body = f"""{case_marker(case)}
 {_confirmed(case)} that an answer was wrong (failure type {case.failure_type.value}, {name}). {work} The knowledge base does not change for this case.
 
-- Trace: {case.trace_url}
+- Trace: {_trace(case)}
 - Expected document: {f"`{case.expected_doc}`" if case.expected_doc else "not given"}
 - Sources the answer retrieved: {sources}
 
@@ -104,7 +108,7 @@ def ticket_proposal(case: ReviewCase) -> Proposal:
 
 {_quoted(case.correction)}
 
-The customer's message and the agent's answer are in the trace. A regression example for this case goes to `evals/regression/` in a separate pull request.
+The customer's message and the agent's answer are in the trace and in the admin console. A regression example for this case goes to `evals/regression/` in a separate pull request.
 """
     return Proposal(f"Review case {_short(case)}: {name} (type {case.failure_type.value})", body)
 
@@ -112,7 +116,7 @@ The customer's message and the agent's answer are in the trace. A regression exa
 def regression_proposal(cases: Sequence[ReviewCase]) -> Proposal:
     rows = "\n".join(
         f"| `R-{case.run_id}` | {case.failure_type.value} "
-        f"| {'simulator' if case.simulated_review else 'person'} | {case.trace_url} |"
+        f"| {'simulator' if case.simulated_review else 'person'} | {_trace(case)} |"
         for case in cases
     )
     body = f"""Each file adds one reviewer-confirmed wrong answer to the regression examples in `evals/regression/`. The question in each file is a rewritten, standalone phrasing. It is not the customer's message. The answer is the reviewer's correction.

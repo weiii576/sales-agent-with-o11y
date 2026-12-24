@@ -5,11 +5,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import cast
 
 import pytest
 import yaml
 from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import InMemorySaver
+from langsmith import Client
 from sales_core.agent.runner import Agent
 from sales_core.agent.tools import AgentTools
 from sales_core.db.models import (
@@ -21,8 +23,11 @@ from sales_core.db.models import (
     QaStatus,
     ReviewCaseRow,
     ReviewRequest,
+    ReviewRow,
+    ReviewSource,
     Turn,
 )
+from sales_core.feedback.langsmith import Tracing
 from sales_core.feedback.turns import SourceRef, TurnRecord
 from sales_core.fixes.answers import AnswerIndex, AnswerStateError, approve_answer, retire_answer
 from sales_core.fixes.case import Returned, Verified
@@ -35,7 +40,20 @@ from sales_core.fixes.drafting import (
 )
 from sales_core.fixes.loop import FixLoop, GateResult
 from sales_core.fixes.metrics import loop_metrics
-from sales_core.fixes.reviews import FixStatus, Review, ReviewBatch, WrongAnswer
+from sales_core.fixes.review_log import ReviewLog
+from sales_core.fixes.reviews import (
+    ByAdmin,
+    DiscardingStatusSink,
+    FeedbackRecord,
+    FixStatus,
+    LangSmithReviews,
+    RecordedReview,
+    Review,
+    ReviewBatch,
+    WrongAnswer,
+    mirror_feedback_id,
+    parse_reviews,
+)
 from sales_core.fixes.store import ReviewCaseStore
 from sales_core.fixes.verification import AgentVerifier
 from sales_core.index.sync import sync_index
@@ -82,6 +100,7 @@ COD_ANSWER = json.dumps(
     {"canonical_question": "可以貨到付款嗎？", "answer": f"貨到付款：{COD_TRUTH}"},
     ensure_ascii=False,
 )
+REVIEWER = "weiii576"
 GATES = [GateResult("retrieval", True, "no regression"), GateResult("agent", True, "no regression")]
 
 
@@ -116,6 +135,7 @@ class Bench:
     root: Path
     forge: LocalForge
     reviews: ScriptedReviews = field(default_factory=ScriptedReviews)
+    langsmith: "LangSmithReviews | None" = None
     embedder: HashEmbedder = field(default_factory=HashEmbedder)
     gates: PassingGates = field(default_factory=PassingGates)
     drafting: ScriptedJsonModel = field(
@@ -144,7 +164,8 @@ class Bench:
     def reindex(self) -> None:
         sync_index(self.engine, self.embedder, self.root / "kb", source_version="test")
 
-    def loop(self) -> FixLoop:
+    def loop(self, *, langsmith: bool = True, github: bool = True) -> FixLoop:
+        connected = self.langsmith or self.reviews
         retriever = Retriever(self.engine, self.embedder, ScoresByContent({}))
         agent = Agent.build(
             settings=Settings(_env_file=None, app_version="test"),
@@ -156,9 +177,11 @@ class Bench:
         )
         return FixLoop(
             engine=self.engine,
-            reviews=self.reviews,
-            status=self.reviews,
-            forge=self.forge,
+            reviews=connected if langsmith else None,
+            trace_links=connected if langsmith else None,
+            mirror=connected if langsmith else None,
+            status=connected if langsmith else DiscardingStatusSink(),
+            forge=self.forge if github else None,
             drafter=Drafter(self.drafting),
             retriever=retriever,
             verifier=AgentVerifier(self.engine, agent, self.judge),
@@ -199,6 +222,43 @@ class Bench:
             connection.execute(insert(ReviewRequest).values(run_id=run_id))
         self.add_review(run_id, failure_type, correction, expected_doc, reviewed_at, simulated)
         return run_id
+
+    def turn(self, message: str = CUSTOMER_WARRANTY, *, flagged: bool = True) -> uuid.UUID:
+        run_id = uuid.uuid4()
+        record = TurnRecord(
+            answer="客服當時的回覆",
+            abstained=False,
+            cited=(SourceRef(chunk_id=f"chunk-{WARRANTY_DOC}", doc_id=WARRANTY_DOC),),
+            retrieved=(),
+        )
+        with self.engine.begin() as connection:
+            connection.execute(
+                insert(Turn).values(
+                    run_id=run_id,
+                    thread_id=str(uuid.uuid4()),
+                    message=message,
+                    outcome=record.model_dump(mode="json"),
+                )
+            )
+            if flagged:
+                connection.execute(insert(ReviewRequest).values(run_id=run_id))
+        return run_id
+
+    def console_review(
+        self,
+        run_id: uuid.UUID,
+        failure_type: FailureType | None,
+        correction: str | None = None,
+        expected_doc: str | None = None,
+    ) -> RecordedReview:
+        finding = (
+            None if failure_type is None else WrongAnswer(failure_type, correction, expected_doc)
+        )
+        return self.log.record_admin(run_id, finding, REVIEWER)
+
+    @property
+    def log(self) -> ReviewLog:
+        return ReviewLog(self.engine)
 
     def add_review(
         self,
@@ -690,7 +750,7 @@ def test_langsmith_outage_is_reported_and_existing_cases_still_advance(bench: Be
 
     report = bench.loop().run()
 
-    assert any("read reviews from LangSmith" in error for error in report.errors)
+    assert any("import reviews from LangSmith" in error for error in report.errors)
     assert bench.state(run_id) is CaseState.APPROVED
 
 
@@ -945,3 +1005,423 @@ def test_failed_verification_of_an_answer_says_the_answer_is_still_served(bench:
     case = bench.store.get(run_id)
     assert case is not None and isinstance(case.progress, Returned)
     assert f"make qa-retire ID={entry.id}" in case.progress.reason
+
+
+def test_review_made_in_the_console_opens_its_case_with_no_langsmith_at_all(bench: Bench) -> None:
+    run_id = bench.turn()
+    bench.console_review(run_id, FailureType.CONTENT_ERROR, WARRANTY_TRUTH)
+
+    report = bench.loop(langsmith=False).run()
+
+    record = bench.store.record(run_id)
+    assert record is not None
+    assert (record.case.state, record.case.trace_url) == (CaseState.PROPOSED, None)
+    assert (record.review.source, record.review.reviewed_by) == (ReviewSource.ADMIN, REVIEWER)
+    assert record.review.simulated is False
+    assert "tracing was off" in bench.forge.pull_requests[_fix_branch(run_id)].body
+    assert report.errors == []
+    assert loop_metrics(bench.engine).review_backlog == 0
+
+
+def test_without_github_a_gap_is_drafted_and_the_other_types_wait_as_confirmed_cases(
+    bench: Bench,
+) -> None:
+    bench.drafting = ScriptedJsonModel(
+        {
+            QUESTION_PROMPT: _question(COD_QUESTION),
+            CONTRADICTION_PROMPT: NO_CONTRADICTION,
+            ANSWER_PROMPT: COD_ANSWER,
+        }
+    )
+    gap, content_error, generation_error = (bench.turn(CUSTOMER_COD) for _ in range(3))
+    bench.console_review(gap, FailureType.KNOWLEDGE_GAP, COD_TRUTH)
+    bench.console_review(content_error, FailureType.CONTENT_ERROR, WARRANTY_TRUTH)
+    bench.console_review(generation_error, FailureType.GENERATION_ERROR)
+
+    report = bench.loop(langsmith=False, github=False).run()
+    again = bench.loop(langsmith=False, github=False).run()
+
+    assert bench.state(gap) is CaseState.PROPOSED
+    assert bench.state(content_error) is CaseState.CONFIRMED
+    assert bench.state(generation_error) is CaseState.CONFIRMED
+    assert (report.errors, again.errors) == ([], [])
+    waiting = {line.split()[0]: line for line in again.waiting}
+    assert "waits for GITHUB_TOKEN to open the pull request" in waiting[str(content_error)]
+    assert "waits for GITHUB_TOKEN to open the engineering issue" in waiting[str(generation_error)]
+    assert bench.forge.pull_requests == {} and bench.forge.issues == []
+    assert {
+        run_id: record.waits_for_github
+        for run_id in (gap, content_error, generation_error)
+        if (record := bench.store.record(run_id)) is not None
+    } == {gap: False, content_error: True, generation_error: True}
+
+
+def test_knowledge_gap_reaches_verified_with_neither_langsmith_nor_github(bench: Bench) -> None:
+    bench.drafting = ScriptedJsonModel(
+        {
+            QUESTION_PROMPT: _question(COD_QUESTION),
+            CONTRADICTION_PROMPT: NO_CONTRADICTION,
+            ANSWER_PROMPT: COD_ANSWER,
+        }
+    )
+    run_id = bench.turn(CUSTOMER_COD)
+    bench.console_review(run_id, FailureType.KNOWLEDGE_GAP, COD_TRUTH)
+    bench.script_verification_answer("可以，10,000 元以下可貨到付款，加收 30 元 [K1]。")
+    bench.loop(langsmith=False, github=False).run()
+    (entry,) = bench.answers()
+
+    approve_answer(bench.answer_index, entry.id, REVIEWER)
+    report = bench.loop(langsmith=False, github=False).run()
+
+    assert bench.state(run_id) is CaseState.VERIFIED
+    assert report.errors == []
+    assert bench.forge.pull_requests == {}
+
+
+def test_case_waiting_for_github_moves_once_the_loop_has_a_forge(bench: Bench) -> None:
+    run_id = bench.turn()
+    bench.console_review(run_id, FailureType.GENERATION_ERROR)
+    bench.loop(github=False).run()
+    assert bench.state(run_id) is CaseState.CONFIRMED
+
+    bench.loop().run()
+
+    assert bench.state(run_id) is CaseState.TICKETED
+    ticketed = bench.store.record(run_id)
+    assert ticketed is not None and ticketed.waits_for_github is False
+
+
+def test_importing_the_same_langsmith_review_twice_records_it_once(bench: Bench) -> None:
+    by_a_person = bench.review(FailureType.GENERATION_ERROR, None)
+    simulated = bench.review(FailureType.GENERATION_ERROR, None, simulated=True)
+
+    first = bench.loop().run()
+    second = bench.loop().run()
+
+    assert (first.imported, second.imported) == (2, 0)
+    assert [review.source for review in bench.log.history(by_a_person)] == [ReviewSource.LANGSMITH]
+    (imported,) = bench.log.history(simulated)
+    assert (imported.source, imported.simulated, imported.reviewed_by) == (
+        ReviewSource.SIMULATOR,
+        True,
+        None,
+    )
+    assert second.opened == []
+
+
+def test_console_review_after_a_langsmith_review_reopens_the_returned_case(bench: Bench) -> None:
+    earlier = datetime.now(UTC) - timedelta(hours=1)
+    run_id = bench.review(FailureType.CONTENT_ERROR, None, reviewed_at=earlier)
+    bench.loop().run()
+    assert bench.state(run_id) is CaseState.RETURNED
+
+    bench.console_review(run_id, FailureType.CONTENT_ERROR, WARRANTY_TRUTH)
+    report = bench.loop().run()
+
+    record = bench.store.record(run_id)
+    assert record is not None
+    assert report.reopened == [run_id]
+    assert (record.case.state, record.case.revision) == (CaseState.PROPOSED, 2)
+    assert (record.review.source, record.case.correction) == (ReviewSource.ADMIN, WARRANTY_TRUTH)
+
+
+def test_older_langsmith_review_imported_after_a_console_review_does_not_replace_it(
+    bench: Bench,
+) -> None:
+    run_id = bench.turn()
+    bench.console_review(run_id, FailureType.CONTENT_ERROR, WARRANTY_TRUTH)
+    bench.add_review(
+        run_id,
+        FailureType.GENERATION_ERROR,
+        None,
+        reviewed_at=datetime.now(UTC) - timedelta(hours=1),
+    )
+
+    report = bench.loop(github=False).run()
+
+    record = bench.store.record(run_id)
+    current = bench.log.current(run_id)
+    assert report.imported == 1
+    assert current is not None and current.source is ReviewSource.ADMIN
+    assert record is not None
+    assert (record.case.failure_type, record.review.source) == (
+        FailureType.CONTENT_ERROR,
+        ReviewSource.ADMIN,
+    )
+    assert [review.source for review in bench.log.history(run_id)] == [
+        ReviewSource.ADMIN,
+        ReviewSource.LANGSMITH,
+    ]
+
+
+def test_newer_langsmith_review_replaces_a_console_review_while_the_case_is_only_confirmed(
+    bench: Bench,
+) -> None:
+    run_id = bench.turn()
+    bench.console_review(run_id, FailureType.CONTENT_ERROR, WARRANTY_TRUTH)
+    bench.loop(github=False).run()
+    bench.add_review(
+        run_id,
+        FailureType.GENERATION_ERROR,
+        None,
+        reviewed_at=datetime.now(UTC) + timedelta(minutes=5),
+    )
+
+    report = bench.loop(github=False).run()
+
+    record = bench.store.record(run_id)
+    assert record is not None
+    assert report.reopened == [run_id]
+    assert (record.case.failure_type, record.case.revision, record.review.source) == (
+        FailureType.GENERATION_ERROR,
+        2,
+        ReviewSource.LANGSMITH,
+    )
+
+
+def test_new_review_of_a_case_with_a_proposed_fix_is_kept_and_leaves_the_case_alone(
+    bench: Bench,
+) -> None:
+    run_id = bench.turn()
+    bench.console_review(run_id, FailureType.CONTENT_ERROR, WARRANTY_TRUTH)
+    bench.loop().run()
+
+    bench.console_review(run_id, FailureType.GENERATION_ERROR)
+    report = bench.loop().run()
+
+    case = bench.store.get(run_id)
+    current = bench.log.current(run_id)
+    assert case is not None and current is not None and current.finding is not None
+    assert (case.state, case.failure_type, case.revision) == (
+        CaseState.PROPOSED,
+        FailureType.CONTENT_ERROR,
+        1,
+    )
+    assert current.finding.failure_type is FailureType.GENERATION_ERROR
+    assert report.reopened == []
+
+
+def test_not_wrong_review_withdraws_a_case_nothing_was_proposed_for(bench: Bench) -> None:
+    run_id = bench.turn()
+    bench.console_review(run_id, FailureType.CONTENT_ERROR, WARRANTY_TRUTH)
+    bench.loop(github=False).run()
+
+    bench.console_review(run_id, None)
+    report = bench.loop(github=False).run()
+
+    case = bench.store.get(run_id)
+    assert case is not None and isinstance(case.progress, Returned)
+    assert case.progress.reason == "the latest review says the answer is not wrong"
+    assert report.withdrawn == [run_id]
+
+    bench.console_review(run_id, FailureType.CONTENT_ERROR, WARRANTY_TRUTH)
+    bench.loop().run()
+    assert bench.state(run_id) is CaseState.PROPOSED
+
+
+def test_console_review_is_mirrored_to_langsmith_once(bench: Bench) -> None:
+    run_id = bench.turn()
+    review = bench.console_review(run_id, FailureType.CONTENT_ERROR, WARRANTY_TRUTH)
+
+    first = bench.loop().run()
+    second = bench.loop().run()
+
+    assert bench.reviews.mirrored == [review]
+    assert (first.mirrored, second.mirrored) == (1, 0)
+
+
+def test_mirror_failure_keeps_the_review_and_its_case_and_is_retried(bench: Bench) -> None:
+    run_id, other = bench.turn(), bench.turn()
+    review = bench.console_review(run_id, FailureType.CONTENT_ERROR, WARRANTY_TRUTH)
+    later = bench.console_review(other, None)
+    bench.reviews.mirror_failures = 1
+
+    failed = bench.loop().run()
+
+    assert any(f"mirror the review of {run_id}" in error for error in failed.errors)
+    assert bench.reviews.mirrored == [later]
+    assert bench.log.current(run_id) == review
+    assert bench.state(run_id) is CaseState.PROPOSED
+
+    retried = bench.loop().run()
+
+    assert bench.reviews.mirrored == [later, review]
+    assert retried.errors == []
+
+
+def test_only_the_newest_console_review_of_a_run_is_mirrored(bench: Bench) -> None:
+    run_id = bench.turn()
+    bench.console_review(run_id, FailureType.CONTENT_ERROR, WARRANTY_TRUTH)
+    newest = bench.console_review(run_id, None)
+
+    bench.loop().run()
+
+    assert bench.reviews.mirrored == [newest]
+
+
+class FeedbackStore:
+    def __init__(self) -> None:
+        self.held: dict[uuid.UUID, dict[str, object]] = {}
+        self.at = datetime.now(UTC) + timedelta(minutes=1)
+
+    def create_feedback(self, *, feedback_id: uuid.UUID, **values: object) -> None:
+        self.at += timedelta(seconds=1)
+        self.held[feedback_id] = {**values, "id": feedback_id, "modified_at": self.at}
+
+    def delete_feedback(self, feedback_id: uuid.UUID) -> None:
+        self.held.pop(feedback_id, None)
+
+    def records(self) -> list[FeedbackRecord]:
+        return [
+            FeedbackRecord(
+                run_id=uuid.UUID(str(held["trace_id"])),
+                key=str(held["key"]),
+                score=held["score"] if isinstance(held["score"], int | float) else None,
+                value=held["value"],
+                modified_at=cast(datetime, held["modified_at"]),
+                comment=str(held["comment"]),
+                id=uuid.UUID(str(held["id"])),
+            )
+            for held in self.held.values()
+        ]
+
+
+class StoredFeedbackReviews(LangSmithReviews):
+    def __init__(self, store: FeedbackStore) -> None:
+        self._store = store
+        super().__init__(
+            Tracing(
+                client=cast(Client, store),
+                project_name="test",
+                project_id=uuid.uuid4(),
+                project_url="https://langsmith.test/o/org/projects/p/project",
+            )
+        )
+
+    def reviews(self) -> ReviewBatch:
+        return parse_reviews(self._store.records())
+
+
+def test_mirrored_console_review_does_not_come_back_as_a_langsmith_review(bench: Bench) -> None:
+    store = FeedbackStore()
+    run_id = bench.turn()
+    bench.console_review(run_id, FailureType.CONTENT_ERROR, WARRANTY_TRUTH, WARRANTY_DOC)
+    bench.langsmith = StoredFeedbackReviews(store)
+
+    first = bench.loop().run()
+    second = bench.loop().run()
+
+    mirrored = {str(held["key"]): held for held in store.held.values()}
+    assert {key: (held["score"], held["value"]) for key, held in mirrored.items()} == {
+        "is_wrong": (1, "是"),
+        "failure_type": (2, "B"),
+        "correction": (None, WARRANTY_TRUTH),
+        "expected_doc": (None, WARRANTY_DOC),
+        "kb_fix_status": (0, "proposed"),
+    }
+    assert mirrored["is_wrong"]["id"] == mirror_feedback_id(run_id, "is_wrong")
+    assert "後台審核" in str(mirrored["is_wrong"]["comment"])
+    assert REVIEWER in str(mirrored["is_wrong"]["comment"])
+    assert (first.imported, second.imported) == (0, 0)
+    assert [review.source for review in bench.log.history(run_id)] == [ReviewSource.ADMIN]
+    case = bench.store.get(run_id)
+    assert case is not None
+    assert (
+        case.trace_url
+        == f"https://langsmith.test/o/org/projects/p/project/trace/{run_id}/run/{run_id}"
+    )
+
+
+def test_mirroring_a_not_wrong_review_removes_what_an_earlier_review_mirrored() -> None:
+    store = FeedbackStore()
+    langsmith = StoredFeedbackReviews(store)
+    run_id = uuid.uuid4()
+    by = ByAdmin(REVIEWER, spot_check=True)
+    wrong = WrongAnswer(FailureType.KNOWLEDGE_GAP, f"請撥 0912-345-678。{COD_TRUTH}", None)
+
+    langsmith.mirror(RecordedReview(uuid.uuid4(), run_id, datetime.now(UTC), wrong, by))
+    corrections = [held["value"] for held in store.held.values() if held["key"] == "correction"]
+    langsmith.mirror(RecordedReview(uuid.uuid4(), run_id, datetime.now(UTC), None, by))
+
+    assert corrections == [f"請撥 [電話已遮蔽]。{COD_TRUTH}"]
+    assert [(held["key"], held["value"]) for held in store.held.values()] == [("is_wrong", "否")]
+    assert "隨機抽查" in str(next(iter(store.held.values()))["comment"])
+
+
+def test_mirroring_a_review_takes_its_run_out_of_the_langsmith_queue() -> None:
+    class RemovedRuns:
+        def __init__(self) -> None:
+            self.removed: list[uuid.UUID] = []
+
+        def remove(self, run_id: uuid.UUID) -> None:
+            self.removed.append(run_id)
+
+    queue = RemovedRuns()
+    tracing = Tracing(
+        client=cast(Client, FeedbackStore()), project_name="t", project_id=uuid.uuid4()
+    )
+    run_id = uuid.uuid4()
+
+    LangSmithReviews(tracing, queue).mirror(
+        RecordedReview(uuid.uuid4(), run_id, datetime.now(UTC), None, ByAdmin(REVIEWER))
+    )
+
+    assert queue.removed == [run_id]
+
+
+def test_loop_asked_for_one_case_leaves_the_other_cases_where_they_are(bench: Bench) -> None:
+    asked, other = bench.turn(), bench.turn()
+    bench.console_review(asked, FailureType.GENERATION_ERROR)
+    bench.console_review(other, FailureType.GENERATION_ERROR)
+
+    report = bench.loop().run(only=asked)
+
+    assert bench.state(asked) is CaseState.TICKETED
+    assert bench.store.get(other) is None
+    assert report.opened == [asked]
+    assert not any(
+        branch.startswith("regression-examples/") for branch in bench.forge.pull_requests
+    )
+
+
+def test_spot_checked_turn_is_recorded_as_a_spot_check_and_a_flagged_one_is_not(
+    bench: Bench,
+) -> None:
+    flagged, unflagged = bench.turn(), bench.turn(flagged=False)
+
+    assert bench.console_review(flagged, None).spot_check is False
+    assert bench.console_review(unflagged, None).spot_check is True
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"is_wrong": False, "failure_type": FailureType.KNOWLEDGE_GAP},
+        {"is_wrong": False, "correction": "正確答案"},
+        {"is_wrong": True},
+        {"is_wrong": True, "failure_type": FailureType.KNOWLEDGE_GAP},
+        {"is_wrong": True, "failure_type": FailureType.CONTENT_ERROR, "correction": None},
+        {"is_wrong": True, "failure_type": FailureType.OUT_OF_SCOPE, "reviewed_by": None},
+        {"is_wrong": False, "source": ReviewSource.LANGSMITH},
+        {"is_wrong": False, "source": ReviewSource.SIMULATOR, "spot_check": True},
+    ],
+)
+def test_database_refuses_a_review_that_breaks_a_rule(
+    bench: Bench, values: dict[str, object]
+) -> None:
+    review = {"run_id": uuid.uuid4(), "source": ReviewSource.ADMIN, "reviewed_by": REVIEWER}
+
+    with pytest.raises(IntegrityError), bench.engine.begin() as connection:
+        connection.execute(insert(ReviewRow).values(**{**review, **values}))
+
+
+def test_database_accepts_an_imported_gap_review_without_a_correction(bench: Bench) -> None:
+    with bench.engine.begin() as connection:
+        connection.execute(
+            insert(ReviewRow).values(
+                run_id=uuid.uuid4(),
+                source=ReviewSource.LANGSMITH,
+                is_wrong=True,
+                failure_type=FailureType.KNOWLEDGE_GAP,
+            )
+        )

@@ -23,7 +23,7 @@ def _written(*signals: Signal) -> list[Signal]:
 def test_thumbs_down_asks_for_review_and_keeps_the_comment() -> None:
     assert _written(user_score(0, "答非所問")) == [
         Signal(SignalKey.USER_SCORE, 0, "答非所問"),
-        Signal(SignalKey.NEEDS_REVIEW, 1, "user_score = 0"),
+        Signal(SignalKey.NEEDS_REVIEW, 1, "user_score = 0：答非所問"),
     ]
 
 

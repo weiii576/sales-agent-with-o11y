@@ -9,17 +9,23 @@ from typing import Any, Protocol
 import procrastinate
 from sales_core.db.engine import make_engine
 from sales_core.deepinfra import make_client
-from sales_core.detection.jobs import JUDGE_TURN, REQUEST_REVIEW, make_job_app
+from sales_core.detection.jobs import (
+    ADVANCE_REVIEW_CASE,
+    JUDGE_TURN,
+    REQUEST_REVIEW,
+    make_job_app,
+)
 from sales_core.detection.pipeline import Detection
 from sales_core.detection.store import DetectionStore
 from sales_core.detection.task import JudgeTask
+from sales_core.feedback.flags import RecordedFlags
 from sales_core.feedback.langsmith import (
     LangSmithFeedbackSink,
     connect_review_queue,
     connect_tracing,
 )
 from sales_core.feedback.signals import DiscardingFeedbackSink
-from sales_core.fixes.cli import describe_report, missing_requirements, production_loop
+from sales_core.fixes.cli import describe_report, limits, missing_requirements, production_loop
 from sales_core.fixes.loop import LoopReport
 from sales_core.judging.deepinfra import DeepInfraJudgeModel
 from sales_core.settings import Settings
@@ -32,7 +38,11 @@ RETRY = procrastinate.RetryStrategy(max_attempts=5, exponential_wait=4)
 
 
 class ReviewCaseLoop(Protocol):
-    def run(self) -> LoopReport: ...
+    def run(self, only: uuid.UUID | None = None) -> LoopReport: ...
+
+
+class LoopBusyError(RuntimeError):
+    pass
 
 
 def register_tasks(
@@ -60,6 +70,15 @@ def register_tasks(
         if fix_loop is None:
             return
         logger.info("review cases:\n%s", describe_report(fix_loop.run()))
+
+    @app.task(name=ADVANCE_REVIEW_CASE, retry=RETRY)
+    def advance_review_case(run_id: str) -> None:
+        if fix_loop is None:
+            return
+        report = fix_loop.run(only=uuid.UUID(run_id))
+        if report.skipped:
+            raise LoopBusyError(report.skipped)
+        logger.info("review case %s:\n%s", run_id, describe_report(report))
 
 
 @contextmanager
@@ -91,7 +110,9 @@ def production_detection(settings: Settings) -> Iterator[Detection]:
         yield Detection(
             store=DetectionStore(engine),
             judge_model=DeepInfraJudgeModel(client, settings.judge_model),
-            feedback=(LangSmithFeedbackSink(tracing) if tracing else DiscardingFeedbackSink()),
+            feedback=RecordedFlags(
+                engine, LangSmithFeedbackSink(tracing) if tracing else DiscardingFeedbackSink()
+            ),
             review_queue=connect_review_queue(tracing, settings) if tracing else None,
             sample_rate=settings.judge_sample_rate,
         )
@@ -114,6 +135,8 @@ def main() -> None:
     app = make_job_app(settings)
     for need in missing_requirements(settings):
         logger.warning("review cases are not advanced, the loop needs %s", need)
+    for limit in limits(settings):
+        logger.warning("%s", limit)
     with (
         production_detection(settings) as detection,
         production_loop(settings, Path.cwd()) as fix_loop,

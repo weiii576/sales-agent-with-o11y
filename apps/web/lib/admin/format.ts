@@ -40,3 +40,14 @@ export function formatPercent(rate: number): string {
 export function shortId(id: string): string {
   return id.slice(0, 13);
 }
+
+export function readableToolContent(content: string): string {
+  try {
+    const parsed: unknown = JSON.parse(content);
+    return typeof parsed === "object" && parsed !== null
+      ? JSON.stringify(parsed, null, 2)
+      : content;
+  } catch {
+    return content;
+  }
+}

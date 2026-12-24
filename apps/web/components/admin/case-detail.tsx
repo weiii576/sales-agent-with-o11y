@@ -13,7 +13,14 @@ import { elapsedBetween, formatTaipeiTime } from "@/lib/admin/format";
 import type { LinkHosts } from "@/lib/admin/links";
 import type { CaseDetail, Gate, Target, Verification } from "@/lib/admin/schema";
 
-import { FailureTypeBadge, PassBadge, SimulatedReviewBadge, StateBadge } from "./badges";
+import {
+  FailureTypeBadge,
+  PassBadge,
+  ReviewOrigin,
+  SimulatedReviewBadge,
+  SpotCheckBadge,
+  StateBadge,
+} from "./badges";
 import { Code, ExternalLink, FOCUS_RING, Section } from "./parts";
 
 function NextStepCallout({ detail, linkHosts }: { detail: CaseDetail; linkHosts: LinkHosts }) {
@@ -329,6 +336,8 @@ export function CaseDetailView({
           <FailureTypeBadge type={detail.failure_type} withLabel />
           <StateBadge state={detail.state} />
           {detail.simulated_review ? <SimulatedReviewBadge /> : null}
+          {detail.spot_check ? <SpotCheckBadge /> : null}
+          <ReviewOrigin source={detail.review_source} reviewedBy={detail.reviewed_by} />
           {detail.revision > 1 ? (
             <span className="text-xs text-muted-foreground">第 {detail.revision} 次審核</span>
           ) : null}
@@ -359,7 +368,23 @@ export function CaseDetailView({
       <Section title="連結">
         <ul className="space-y-2 text-sm">
           <li>
-            <ExternalLink url={detail.trace_url} hosts={linkHosts}>LangSmith 上的 trace</ExternalLink>
+            <Link
+              href={`/admin/reviews/${detail.run_id}`}
+              className={`underline underline-offset-4 ${FOCUS_RING}`}
+            >
+              再審一次
+            </Link>
+          </li>
+          <li>
+            {detail.trace_url === null ? (
+              <span className="text-muted-foreground">
+                沒有 trace 連結，API 沒有設定 LangSmith。
+              </span>
+            ) : (
+              <ExternalLink url={detail.trace_url} hosts={linkHosts}>
+                LangSmith 上的 trace
+              </ExternalLink>
+            )}
           </li>
           {detail.regression_pull_request_url ? (
             <li>

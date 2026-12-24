@@ -115,7 +115,7 @@ describe("case detail", () => {
   });
 
   it("shows the correction, the document edit, the verification, the gates, and the links", () => {
-    show("case-verified");
+    const detail = show("case-verified");
     expect(within(section("審核結果")).getByText("耳機類產品保固 18 個月。")).toBeTruthy();
     const target = within(section("修正目標"));
     expect(target.getByText("耳機類產品保固 12 個月。")).toBeTruthy();
@@ -127,10 +127,11 @@ describe("case detail", () => {
     expect(gates[2].textContent).toContain("agent未通過");
     const links = within(section("連結")).getAllByRole("link");
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      `/admin/reviews/${detail.run_id}`,
       expect.stringContaining("https://aws.smith.langchain.com/o/"),
       "https://github.com/weiii576/sales-agent-with-o11y/pull/12",
     ]);
-    expect(links.every((link) => link.getAttribute("rel") === "noreferrer")).toBe(true);
+    expect(links.slice(1).every((link) => link.getAttribute("rel") === "noreferrer")).toBe(true);
   });
 
   it("shows why a case was returned and the verification that failed", () => {
@@ -143,7 +144,7 @@ describe("case detail", () => {
   it.each(["javascript:alert(document.cookie)", "https://github.com.evil.example/pull/12"])(
     "shows %s as text and never as a link",
     (url) => {
-      show("case-verified", (detail) => ({
+      const detail = show("case-verified", (detail) => ({
         ...detail,
         trace_url: url,
         regression_pull_request_url: url,
@@ -154,6 +155,7 @@ describe("case detail", () => {
       }));
       expect(screen.queryAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
         "/admin/cases",
+        `/admin/reviews/${detail.run_id}`,
       ]);
       expect(document.querySelector(`[href="${url}"]`)).toBeNull();
       expect(within(section("連結")).getAllByText(url)).toHaveLength(2);
@@ -190,5 +192,55 @@ describe("case detail", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("問題尚未改寫的案例");
     expect(screen.queryByRole("heading", { name: "驗證結果" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "回歸閘門" })).toBeNull();
+  });
+
+  it.each([
+    ["case-proposed-document", "後台", "weiii576"],
+    ["case-confirmed", "LangSmith", null],
+    ["case-proposed-answer", "模擬器", null],
+  ])("%s says the review came from %s by %s", (name, source, reviewer) => {
+    show(name);
+    const header = screen.getByRole("heading", { level: 1 }).closest("header")?.textContent;
+    expect(header).toContain(`審核來源 ${source}`);
+    if (reviewer === null) expect(header).not.toContain("審核人");
+    else expect(header).toContain(`審核人 ${reviewer}`);
+  });
+
+  it("marks only a case that came from a spot check", () => {
+    show("case-ticketed");
+    expect(screen.getByText("抽查")).toBeTruthy();
+    cleanup();
+    show("case-verified");
+    expect(screen.queryByText("抽查")).toBeNull();
+  });
+
+  it.each(["case-confirmed", "case-proposed-answer", "case-verified", "case-returned"])(
+    "offers to review %s again on the review page of its turn",
+    (name) => {
+      const detail = show(name);
+      expect(screen.getByRole("link", { name: "再審一次" }).getAttribute("href")).toBe(
+        `/admin/reviews/${detail.run_id}`,
+      );
+    },
+  );
+
+  it("says there is no trace link when the API has no LangSmith", () => {
+    show("case-confirmed", (detail) => ({ ...detail, trace_url: null }));
+    const links = within(section("連結"));
+    expect(links.getByText("沒有 trace 連結，API 沒有設定 LangSmith。")).toBeTruthy();
+    expect(links.queryByRole("link", { name: /trace/ })).toBeNull();
+  });
+
+  it("says a confirmed case waits for the owner to set the GitHub token", () => {
+    show("case-confirmed", (detail) => ({
+      ...detail,
+      failure_type: "B",
+      next_step: "owner_sets_github_token",
+    }));
+    const callout = screen.getByText("等你設定 GITHUB_TOKEN").parentElement;
+    expect(callout?.textContent).toContain("下一步由 你 處理");
+    expect(callout?.textContent).toContain("worker 沒有 GITHUB_TOKEN，開不了 PR 或 issue");
+    expect(callout?.textContent).toContain("停在已確認");
+    expect(callout?.textContent).toContain("make loop");
   });
 });

@@ -1,0 +1,21 @@
+{
+  "run_id": "0194f3a0-0000-7000-8000-000000000303",
+  "asked_at": "2026-12-20T19:00:00Z",
+  "flagged_at": "2026-12-20T20:00:00Z",
+  "waits_for_review": true,
+  "message": "發票可以開統編嗎",
+  "earlier_messages": [],
+  "answer": "可以。",
+  "abstained": false,
+  "cited_doc_ids": [],
+  "retrieved_doc_ids": [],
+  "evidence_stored": false,
+  "tool_outputs": [],
+  "earlier_tool_outputs": [],
+  "passages": [],
+  "opinions": [],
+  "triggers": [],
+  "trace_url": null,
+  "reviews": [],
+  "case_state": null
+}

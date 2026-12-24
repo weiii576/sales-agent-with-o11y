@@ -6,14 +6,25 @@ import type {
   Answers,
   CaseDetail,
   Cases,
+  KnowledgeSearch,
   Overview,
+  ReviewQueue,
+  ReviewSubmitted,
+  ReviewTurn,
+  ReviewVerdict,
+  SpotCheck,
 } from "./schema";
 import {
   answerChangeSchema,
   answersSchema,
   caseDetailSchema,
   casesSchema,
+  knowledgeSearchSchema,
   overviewSchema,
+  reviewQueueSchema,
+  reviewSubmittedSchema,
+  reviewTurnSchema,
+  spotCheckSchema,
 } from "./schema";
 
 export const ADMIN_API_PREFIX = "/internal/admin";
@@ -24,6 +35,7 @@ export type AdminFailure =
   | "rejected"
   | "not_found"
   | "conflict"
+  | "unprocessable"
   | "index_sync_failed"
   | "malformed"
   | "failed";
@@ -45,12 +57,22 @@ export type AdminApi = {
   answers(admin: AdminAccess): Promise<AdminResult<Answers>>;
   approveAnswer(admin: AdminAccess, answerId: string): Promise<AdminResult<AnswerChange>>;
   retireAnswer(admin: AdminAccess, answerId: string): Promise<AdminResult<AnswerChange>>;
+  reviews(admin: AdminAccess): Promise<AdminResult<ReviewQueue>>;
+  spotCheck(admin: AdminAccess): Promise<AdminResult<SpotCheck>>;
+  reviewTurn(admin: AdminAccess, runId: string): Promise<AdminResult<ReviewTurn>>;
+  submitReview(
+    admin: AdminAccess,
+    runId: string,
+    verdict: ReviewVerdict,
+  ): Promise<AdminResult<ReviewSubmitted>>;
+  knowledgeSearch(admin: AdminAccess, query: string): Promise<AdminResult<KnowledgeSearch>>;
 };
 
 const FAILURE_BY_STATUS: Readonly<Record<number, AdminFailure>> = {
   401: "rejected",
   404: "not_found",
   409: "conflict",
+  422: "unprocessable",
   503: "not_configured",
 };
 
@@ -106,5 +128,16 @@ export function createAdminApi(config: AdminApiConfig): AdminApi {
       }),
     retireAnswer: (_admin, answerId) =>
       call(answerChangeSchema, `/answers/${encodeURIComponent(answerId)}/retire`, {}),
+    reviews: () => call(reviewQueueSchema, "/reviews"),
+    spotCheck: () => call(spotCheckSchema, "/reviews/spot-check"),
+    reviewTurn: (_admin, runId) =>
+      call(reviewTurnSchema, `/reviews/${encodeURIComponent(runId)}`),
+    submitReview: (admin, runId, verdict) =>
+      call(reviewSubmittedSchema, `/reviews/${encodeURIComponent(runId)}`, {
+        reviewed_by: admin.login,
+        review: verdict,
+      }),
+    knowledgeSearch: (_admin, query) =>
+      call(knowledgeSearchSchema, "/knowledge-search", { query }),
   };
 }

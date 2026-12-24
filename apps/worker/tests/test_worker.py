@@ -237,12 +237,13 @@ def test_unsampled_turn_waits_until_a_user_signal_flags_it(rig: Rig) -> None:
 @asynccontextmanager
 async def _services(rig: Rig, model: ScriptedChatModel) -> AsyncIterator[Services]:
     embedder = VectorsByText({}, default=direction(0.0, 0.0, 1.0))
+    retriever = Retriever(rig.engine, embedder, ScoresByContent({}))
     yield Services(
         agent=Agent.build(
             settings=rig.settings,
             engine=rig.engine,
             model=model,
-            tools=AgentTools(rig.engine, Retriever(rig.engine, embedder, ScoresByContent({}))),
+            tools=AgentTools(rig.engine, retriever),
             checkpointer=InMemorySaver(),
             tracing=None,
         ),
@@ -250,6 +251,8 @@ async def _services(rig: Rig, model: ScriptedChatModel) -> AsyncIterator[Service
         feedback=rig.sink,
         jobs=rig.jobs,
         answers=AnswerIndex(rig.engine, embedder, Path("kb"), "test"),
+        retriever=retriever,
+        tracing=None,
     )
 
 
@@ -275,11 +278,17 @@ def test_chat_turn_and_thumbs_down_end_up_judged_and_queued_once(rig: Rig) -> No
 
 
 class RecordingLoop:
-    def __init__(self) -> None:
+    def __init__(self, busy_runs: int = 0) -> None:
         self.runs = 0
+        self.asked_for: list[uuid.UUID | None] = []
+        self._busy_runs = busy_runs
 
-    def run(self) -> LoopReport:
+    def run(self, only: uuid.UUID | None = None) -> LoopReport:
         self.runs += 1
+        self.asked_for.append(only)
+        if self._busy_runs > 0:
+            self._busy_runs -= 1
+            return LoopReport(skipped="another run of the loop holds the lock")
         return LoopReport()
 
 
@@ -317,3 +326,44 @@ def test_periodic_job_does_nothing_without_a_loop(rig: Rig) -> None:
             )
         ).scalar_one()
     assert status == "succeeded"
+
+
+def _app_with_loop(rig: Rig, loop: RecordingLoop | None) -> procrastinate.App:
+    app = make_job_app(rig.settings)
+    detection = Detection(
+        store=DetectionStore(rig.engine),
+        judge_model=ScriptedJudgeModel(),
+        feedback=rig.sink,
+        review_queue=rig.queue,
+        sample_rate=1.0,
+    )
+    register_tasks(app, detection, loop)
+    return app
+
+
+def test_review_submitted_in_the_console_asks_the_loop_for_that_case_once(rig: Rig) -> None:
+    loop = RecordingLoop()
+    run_id = uuid.uuid4()
+    rig.jobs.advance_case(run_id)
+    rig.jobs.advance_case(run_id)
+
+    asyncio.run(Rig._drain(_app_with_loop(rig, loop)))
+
+    assert [asked for asked in loop.asked_for if asked is not None] == [run_id]
+    assert ("advance_review_case", "succeeded", 1) in rig.job_states()
+
+
+def test_job_for_one_case_is_retried_when_another_loop_run_holds_the_lock(rig: Rig) -> None:
+    loop = RecordingLoop(busy_runs=1)
+    run_id = uuid.uuid4()
+    rig.jobs.advance_case(run_id)
+
+    asyncio.run(Rig._drain(_app_with_loop(rig, loop)))
+
+    assert ("advance_review_case", "todo", 1) in rig.job_states()
+
+    rig.update_jobs("scheduled_at = now() where task_name = 'advance_review_case'")
+    asyncio.run(Rig._drain(_app_with_loop(rig, loop)))
+
+    assert ("advance_review_case", "succeeded", 2) in rig.job_states()
+    assert loop.asked_for.count(run_id) == 2

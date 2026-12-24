@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import threading
 import uuid
 from collections.abc import Coroutine
@@ -8,12 +9,14 @@ from typing import Any
 
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.tracers import LangChainTracer
-from langsmith import Client
+from langsmith import Client, NotFoundError
 from langsmith.anonymizer import create_anonymizer
 
 from sales_core.agent.text import mask_contact_details
 from sales_core.feedback.signals import ReviewFlag, Signal, SignalKey
 from sales_core.settings import Settings
+
+logger = logging.getLogger(__name__)
 
 _ANONYMIZER_DEPTH = 32
 
@@ -23,6 +26,12 @@ class Tracing:
     client: Client
     project_name: str
     project_id: uuid.UUID
+    project_url: str | None = None
+
+    def trace_url(self, run_id: uuid.UUID) -> str | None:
+        if self.project_url is None:
+            return None
+        return f"{self.project_url}/trace/{run_id}/run/{run_id}"
 
     def callbacks(self) -> list[BaseCallbackHandler]:
         return [LangChainTracer(project_name=self.project_name, client=self.client)]
@@ -39,7 +48,12 @@ def connect_tracing(settings: Settings) -> Tracing | None:
         ),
     )
     project = client.create_project(settings.langsmith_project, upsert=True)
-    return Tracing(client=client, project_name=settings.langsmith_project, project_id=project.id)
+    return Tracing(
+        client=client,
+        project_name=settings.langsmith_project,
+        project_id=project.id,
+        project_url=project.url,
+    )
 
 
 def _source_info(signal: Signal) -> dict[str, str] | None:
@@ -107,6 +121,16 @@ class LangSmithReviewQueue:
             ],
             extend_trace_retention=self._extend_trace_retention,
         )
+
+    def remove(self, run_id: uuid.UUID) -> None:
+        try:
+            run_on_langsmith_loop(
+                self._tracing.client.annotation_queues.items.delete_all(
+                    str(self._queue_id), run_ids=[str(run_id)]
+                )
+            )
+        except NotFoundError:
+            logger.info("run %s is not in the review queue, there is nothing to remove", run_id)
 
 
 class ReviewQueueMissingError(RuntimeError):
