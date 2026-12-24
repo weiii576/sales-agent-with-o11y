@@ -8,6 +8,7 @@ import { FOCUS_RING } from "./parts";
 
 const ITEMS = [
   { href: "/admin", label: "總覽" },
+  { href: "/admin/reviews", label: "待審核" },
   { href: "/admin/cases", label: "案例" },
   { href: "/admin/answers", label: "問答" },
 ] as const;

@@ -16,6 +16,7 @@ export type CaseState = z.infer<typeof caseStateSchema>;
 
 export const nextStepSchema = z.enum([
   "loop_drafts_fix",
+  "owner_sets_github_token",
   "owner_approves_answer",
   "owner_merges_pull_request",
   "owner_reindexes",
@@ -28,6 +29,9 @@ export type NextStep = z.infer<typeof nextStepSchema>;
 
 export const answerStatusSchema = z.enum(["draft", "approved", "retired"]);
 export type AnswerStatus = z.infer<typeof answerStatusSchema>;
+
+export const reviewSourceSchema = z.enum(["admin", "langsmith", "simulator"]);
+export type ReviewSource = z.infer<typeof reviewSourceSchema>;
 
 const timestamp = z.iso.datetime({ offset: true });
 const count = z.number().int().nonnegative();
@@ -56,6 +60,9 @@ const caseSummaryShape = {
   next_step: nextStepSchema.nullable(),
   gate_failed: z.boolean(),
   simulated_review: z.boolean(),
+  review_source: reviewSourceSchema,
+  reviewed_by: z.string().nullable(),
+  spot_check: z.boolean(),
 };
 
 export const caseSummarySchema = z.object(caseSummaryShape);
@@ -103,7 +110,7 @@ export const caseDetailSchema = z.object({
   revision: z.number().int().positive(),
   correction: z.string().nullable(),
   expected_doc: z.string().nullable(),
-  trace_url: z.string(),
+  trace_url: z.string().nullable(),
   cited_doc_ids: z.array(z.string()),
   flagged_at: timestamp.nullable(),
   reviewed_at: timestamp,
@@ -148,3 +155,149 @@ export const answerChangeSchema = z.object({
   index: indexSyncSchema,
 });
 export type AnswerChange = z.infer<typeof answerChangeSchema>;
+
+export const triggerKindSchema = z.enum([
+  "thumbs_down",
+  "rephrased",
+  "escalated",
+  "abstained",
+  "context_insufficient",
+  "ungrounded",
+  "irrelevant",
+]);
+export type TriggerKind = z.infer<typeof triggerKindSchema>;
+
+export const triggerSchema = z.object({
+  kind: triggerKindSchema,
+  reason: z.string().nullable(),
+});
+export type Trigger = z.infer<typeof triggerSchema>;
+
+export const pendingReviewSchema = z.object({
+  run_id: z.uuid(),
+  flagged_at: timestamp,
+  message: z.string().nullable(),
+  answer: z.string().nullable(),
+  triggers: z.array(triggerSchema),
+});
+export type PendingReview = z.infer<typeof pendingReviewSchema>;
+
+export const reviewQueueSchema = z.object({
+  pending: z.array(pendingReviewSchema),
+  spot_check_available: z.boolean(),
+});
+export type ReviewQueue = z.infer<typeof reviewQueueSchema>;
+
+export const spotCheckSchema = z.object({ run_id: z.uuid().nullable() });
+export type SpotCheck = z.infer<typeof spotCheckSchema>;
+
+export const toolOutputSchema = z.object({
+  tool: z.string(),
+  arguments: z.string(),
+  content: z.string(),
+});
+export type ToolOutput = z.infer<typeof toolOutputSchema>;
+
+export const passageRefSchema = z.object({
+  marker: z.string(),
+  doc_id: z.string(),
+  chunk_id: z.string(),
+  title: z.string(),
+  score: z.number(),
+  cited: z.boolean(),
+});
+export type PassageRef = z.infer<typeof passageRefSchema>;
+
+export const judgeSchema = z.enum(["context_sufficiency", "groundedness", "answer_relevance"]);
+export type Judge = z.infer<typeof judgeSchema>;
+
+export const judgeOpinionSchema = z.object({
+  judge: judgeSchema,
+  passed: z.boolean(),
+  reason: z.string(),
+  judge_model: z.string(),
+});
+export type JudgeOpinion = z.infer<typeof judgeOpinionSchema>;
+
+export const recordedReviewSchema = z.object({
+  source: reviewSourceSchema,
+  reviewed_by: z.string().nullable(),
+  reviewed_at: timestamp,
+  simulated: z.boolean(),
+  spot_check: z.boolean(),
+  is_wrong: z.boolean(),
+  failure_type: failureTypeSchema.nullable(),
+  correction: z.string().nullable(),
+  expected_doc: z.string().nullable(),
+});
+export type RecordedReview = z.infer<typeof recordedReviewSchema>;
+
+export const reviewTurnSchema = z.object({
+  run_id: z.uuid(),
+  asked_at: timestamp,
+  flagged_at: timestamp.nullable(),
+  waits_for_review: z.boolean(),
+  message: z.string(),
+  earlier_messages: z.array(z.string()),
+  answer: z.string().nullable(),
+  abstained: z.boolean().nullable(),
+  cited_doc_ids: z.array(z.string()),
+  retrieved_doc_ids: z.array(z.string()),
+  evidence_stored: z.boolean(),
+  tool_outputs: z.array(toolOutputSchema),
+  earlier_tool_outputs: z.array(toolOutputSchema),
+  passages: z.array(passageRefSchema),
+  opinions: z.array(judgeOpinionSchema),
+  triggers: z.array(triggerSchema),
+  trace_url: z.string().nullable(),
+  reviews: z.array(recordedReviewSchema),
+  case_state: caseStateSchema.nullable(),
+});
+export type ReviewTurn = z.infer<typeof reviewTurnSchema>;
+
+export const appliedSchema = z.enum(["opened", "revised", "withdrawn", "unchanged"]);
+export type Applied = z.infer<typeof appliedSchema>;
+
+export const reviewSubmittedSchema = z.object({
+  review: recordedReviewSchema,
+  applied: appliedSchema,
+  case_state: caseStateSchema.nullable(),
+  next_run_id: z.uuid().nullable(),
+});
+export type ReviewSubmitted = z.infer<typeof reviewSubmittedSchema>;
+
+export const knowledgePassageSchema = z.object({
+  doc_id: z.string(),
+  chunk_id: z.string(),
+  source_type: z.enum(["doc", "qa"]),
+  score: z.number(),
+  content: z.string(),
+});
+export type KnowledgePassage = z.infer<typeof knowledgePassageSchema>;
+
+export const knowledgeSearchSchema = z.object({
+  query: z.string(),
+  passages: z.array(knowledgePassageSchema),
+});
+export type KnowledgeSearch = z.infer<typeof knowledgeSearchSchema>;
+
+export const correctionNeededTypeSchema = failureTypeSchema.extract(["A", "B"]);
+export type CorrectionNeededType = z.infer<typeof correctionNeededTypeSchema>;
+
+export const REVIEW_TEXT_LIMIT = 4000;
+export const DOCUMENT_ID_LIMIT = 300;
+
+export type ReviewVerdict =
+  | { verdict: "not_wrong" }
+  | {
+      verdict: "wrong";
+      failure_type: CorrectionNeededType;
+      correction: string;
+      expected_doc?: string;
+    }
+  | {
+      verdict: "wrong";
+      failure_type: Exclude<FailureType, CorrectionNeededType>;
+      correction?: string;
+      expected_doc?: string;
+    };

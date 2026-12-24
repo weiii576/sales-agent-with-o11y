@@ -49,6 +49,28 @@ export function Section({
   );
 }
 
+export function Disclosure({
+  summary,
+  children,
+}: {
+  summary: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <details className="rounded-lg border bg-card">
+      <summary
+        className={cn(
+          "cursor-pointer rounded-lg px-4 py-3 text-sm font-medium select-none sm:px-5",
+          FOCUS_RING,
+        )}
+      >
+        {summary}
+      </summary>
+      <div className="border-t px-4 py-3 sm:px-5">{children}</div>
+    </details>
+  );
+}
+
 export function ExternalLink({
   url,
   hosts,

@@ -4,7 +4,9 @@ import {
   ANSWER_STATUS_LABEL,
   CASE_STATE_LABEL,
   FAILURE_TYPE_LABEL,
+  REVIEW_SOURCE_LABEL,
   SIMULATED_REVIEW_COPY,
+  SPOT_CHECK_COPY,
   standingOf,
 } from "@/lib/admin/copy";
 import type { Standing } from "@/lib/admin/copy";
@@ -13,6 +15,7 @@ import type {
   CaseState,
   CaseSummary,
   FailureType,
+  ReviewSource,
 } from "@/lib/admin/schema";
 
 const BADGE =
@@ -64,6 +67,38 @@ export function SimulatedReviewBadge() {
   return (
     <span className={cn(BADGE, "border-dashed border-attention/70 text-attention")}>
       {SIMULATED_REVIEW_COPY.label}
+    </span>
+  );
+}
+
+export function SpotCheckBadge() {
+  return (
+    <span className={cn(BADGE, "border-dashed border-foreground/40 text-foreground")}>
+      {SPOT_CHECK_COPY.label}
+    </span>
+  );
+}
+
+export function ReviewOrigin({
+  source,
+  reviewedBy,
+  className,
+}: {
+  source: ReviewSource;
+  reviewedBy: string | null;
+  className?: string;
+}) {
+  return (
+    <span className={cn("text-xs text-muted-foreground", className)}>
+      <span className="sr-only">審核來源 </span>
+      {REVIEW_SOURCE_LABEL[source]}
+      {reviewedBy ? (
+        <>
+          {" · "}
+          <span className="sr-only">審核人 </span>
+          <span className="font-mono">{reviewedBy}</span>
+        </>
+      ) : null}
     </span>
   );
 }

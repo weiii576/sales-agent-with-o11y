@@ -16,7 +16,7 @@ export default function CasesPage() {
     <>
       <PageHeading
         title="案例"
-        description="每個被審核者確認答錯的對話是一個案例。失敗類型的判定在 LangSmith 的標註佇列做，這裡只呈現進度。"
+        description="每個被審核者確認答錯的對話是一個案例。失敗類型在「待審核」頁判定，這裡呈現修正的進度。"
       />
       <Suspense fallback={<Loading />}>
         <Cases />

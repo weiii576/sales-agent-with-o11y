@@ -3,15 +3,25 @@ import Link from "next/link";
 import { elapsedBetween, formatTaipeiTime, shortId } from "@/lib/admin/format";
 import type { CaseSummary } from "@/lib/admin/schema";
 
-import { FailureTypeBadge, SimulatedReviewBadge, StateBadge, WaitingFor } from "./badges";
-import { Code, EmptyState, FOCUS_RING } from "./parts";
+import {
+  FailureTypeBadge,
+  ReviewOrigin,
+  SimulatedReviewBadge,
+  SpotCheckBadge,
+  StateBadge,
+  WaitingFor,
+} from "./badges";
+import { EmptyState, FOCUS_RING } from "./parts";
 
 export function CaseTable({ cases, now }: { cases: CaseSummary[]; now: string }) {
   if (cases.length === 0) {
     return (
       <EmptyState title="還沒有任何案例">
-        每個被審核者確認答錯的對話會變成一個案例。先在 LangSmith 的標註佇列完成審核，再執行{" "}
-        <Code>make loop</Code>。
+        每個被審核者確認答錯的對話會變成一個案例。到{" "}
+        <Link href="/admin/reviews" className={`underline underline-offset-4 ${FOCUS_RING}`}>
+          待審核
+        </Link>{" "}
+        判定被標記的對話，判成答錯就會出現在這裡。
       </EmptyState>
     );
   }
@@ -51,9 +61,11 @@ export function CaseTable({ cases, now }: { cases: CaseSummary[]; now: string })
                 >
                   {entry.question ?? "（問題尚未改寫）"}
                 </Link>
-                <span className="mt-1 flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">
-                  {shortId(entry.run_id)}
+                <span className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  <span className="font-mono">{shortId(entry.run_id)}</span>
+                  <ReviewOrigin source={entry.review_source} reviewedBy={entry.reviewed_by} />
                   {entry.simulated_review ? <SimulatedReviewBadge /> : null}
+                  {entry.spot_check ? <SpotCheckBadge /> : null}
                 </span>
                 <WaitingFor progress={entry} className="mt-1 text-xs sm:hidden" />
                 <span className="mt-1 block text-xs text-muted-foreground md:hidden">
