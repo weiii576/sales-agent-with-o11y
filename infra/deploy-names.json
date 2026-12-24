@@ -1,0 +1,17 @@
+{
+  "cluster": "sales-agent-dev",
+  "services": ["web", "api", "worker"],
+  "service_whose_network_one_off_tasks_share": "worker",
+  "task_families": {
+    "ops": "sales-agent-dev-ops",
+    "db-dump": "sales-agent-dev-db-dump",
+    "db-restore": "sales-agent-dev-db-restore"
+  },
+  "task_log_group": "/sales-agent/dev/ops",
+  "repositories": {
+    "web": "sales-agent/web",
+    "api": "sales-agent/api",
+    "worker": "sales-agent/worker"
+  },
+  "url": "https://sales.weiii576.com"
+}

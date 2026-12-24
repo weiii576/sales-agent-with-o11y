@@ -1,7 +1,11 @@
 locals {
-  github_oidc_host = "token.actions.githubusercontent.com"
-  ecs_arn_prefix   = "arn:aws:ecs:${var.region}:${var.aws_account_id}"
-  cluster_arn      = "${local.ecs_arn_prefix}:cluster/${module.naming.cluster}"
+  github_oidc_host  = "token.actions.githubusercontent.com"
+  ecs_arn_prefix    = "arn:aws:ecs:${var.region}:${var.aws_account_id}"
+  cluster_arn       = "${local.ecs_arn_prefix}:cluster/${module.naming.cluster}"
+  ops_task          = module.naming.ops_task
+  repository_arns   = [for name in values(module.naming.repositories) : "arn:aws:ecr:${var.region}:${var.aws_account_id}:repository/${name}"]
+  deploy_statements = { for statement in jsondecode(data.aws_iam_policy_document.deploy.json).Statement : statement.Sid => statement }
+  ops_log_streams   = "arn:aws:logs:${var.region}:${var.aws_account_id}:log-group:${module.naming.log_groups[local.ops_task]}:log-stream:${local.ops_task}/*"
 }
 
 resource "aws_iam_openid_connect_provider" "github" {
@@ -15,7 +19,7 @@ data "aws_iam_policy_document" "deploy_trust" {
 
     principals {
       type        = "Federated"
-      identifiers = [aws_iam_openid_connect_provider.github.arn]
+      identifiers = ["arn:aws:iam::${var.aws_account_id}:oidc-provider/${local.github_oidc_host}"]
     }
 
     condition {
@@ -45,30 +49,35 @@ data "aws_iam_policy_document" "deploy" {
       "ecr:BatchCheckLayerAvailability",
       "ecr:BatchGetImage",
       "ecr:CompleteLayerUpload",
-      "ecr:GetDownloadUrlForLayer",
       "ecr:InitiateLayerUpload",
       "ecr:PutImage",
       "ecr:UploadLayerPart",
     ]
-    resources = [for repository in aws_ecr_repository.image : repository.arn]
+    resources = local.repository_arns
   }
 
   statement {
-    sid       = "SeeWhetherTheAppStackExists"
+    sid       = "NameTheCommitOfARunningImage"
+    actions   = ["ecr:DescribeImages"]
+    resources = local.repository_arns
+  }
+
+  statement {
+    sid       = "SeeWhetherTheEnvironmentIsUp"
     actions   = ["ecs:DescribeClusters"]
     resources = [local.cluster_arn]
   }
 
   statement {
-    sid       = "RestartProjectServices"
+    sid       = "RollProjectServices"
     actions   = ["ecs:DescribeServices", "ecs:UpdateService"]
-    resources = ["${local.ecs_arn_prefix}:service/${module.naming.cluster}/*"]
+    resources = [for service in module.naming.services : "${local.ecs_arn_prefix}:service/${module.naming.cluster}/${service}"]
   }
 
   statement {
     sid       = "RunTheOpsTask"
     actions   = ["ecs:RunTask"]
-    resources = ["${local.ecs_arn_prefix}:task-definition/${module.naming.ops_task_family}:*"]
+    resources = ["${local.ecs_arn_prefix}:task-definition/${module.naming.task_families[local.ops_task]}:*"]
 
     condition {
       test     = "ArnEquals"
@@ -81,6 +90,24 @@ data "aws_iam_policy_document" "deploy" {
     sid       = "WatchProjectTasks"
     actions   = ["ecs:DescribeTasks"]
     resources = ["${local.ecs_arn_prefix}:task/${module.naming.cluster}/*"]
+  }
+
+  statement {
+    sid       = "ListTheTasksOfProjectServices"
+    actions   = ["ecs:ListTasks"]
+    resources = ["*"]
+
+    condition {
+      test     = "ArnEquals"
+      variable = "ecs:cluster"
+      values   = [local.cluster_arn]
+    }
+  }
+
+  statement {
+    sid       = "ReadTheLogOfOpsTasks"
+    actions   = ["logs:GetLogEvents"]
+    resources = [local.ops_log_streams]
   }
 
   statement {

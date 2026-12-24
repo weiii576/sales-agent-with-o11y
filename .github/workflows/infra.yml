@@ -11,6 +11,7 @@ on:
       - apps/web/pnpm-lock.yaml
       - Makefile
       - .github/workflows/infra.yml
+      - .github/workflows/deploy.yml
 
 permissions:
   contents: read
@@ -31,11 +32,17 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: make infra-check
       - run: make infra-security
+      - run: make infra-scripts-check
 
   images:
     runs-on: ubuntu-24.04-arm
+    env:
+      BUILD_CACHE: gha
     steps:
       - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5
+      - run: make deploy-tools
       - run: make docker-lint
       - run: make images
       - run: make images-env-check

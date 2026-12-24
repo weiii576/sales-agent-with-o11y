@@ -19,6 +19,8 @@ locals {
   parameter_path = "/${var.project}/${var.environment}"
   arn_prefix     = "arn:aws"
   images         = ["web", "api", "worker"]
+  services       = ["web", "api", "worker"]
+  one_off_tasks  = ["ops", "db-dump", "db-restore"]
   log_processes  = ["web", "api", "worker", "ops"]
   secret_parameter_names = {
     DEEPINFRA_API_KEY  = "deepinfra-api-key"
@@ -83,10 +85,18 @@ output "cluster" {
   value = local.prefix
 }
 
+output "services" {
+  value = local.services
+}
+
 output "execution_role" {
   value = "${local.prefix}-task-execution"
 }
 
-output "ops_task_family" {
-  value = "${local.prefix}-ops"
+output "task_families" {
+  value = { for task in concat(local.services, local.one_off_tasks) : task => "${local.prefix}-${task}" }
+}
+
+output "ops_task" {
+  value = "ops"
 }
