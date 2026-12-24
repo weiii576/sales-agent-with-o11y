@@ -34,9 +34,13 @@ while :; do
     ]')"
   jq -r '.[] | "\(.service): \(.state), \(.running) running of \(.wanted) wanted"' <<<"$rollouts"
 
-  if jq -e 'all(.[]; .state == "COMPLETED")' <<<"$rollouts" >/dev/null; then
+  if jq -e --argjson started "$started" 'length == ($started | length) and all(.[]; .state == "COMPLETED")' <<<"$rollouts" >/dev/null; then
     echo "every service runs its new deployment"
     exit 0
+  fi
+  if jq -e --argjson started "$started" 'length != ($started | length)' <<<"$rollouts" >/dev/null; then
+    echo "ECS no longer describes every service that was rolled, so the outcome is unknown. Run make aws-environment." >&2
+    exit 1
   fi
   if jq -e 'any(.[]; .state == "FAILED" or .state == "REPLACED")' <<<"$rollouts" >/dev/null; then
     jq -r '.[] | select(.state == "FAILED" or .state == "REPLACED") | "\(.service) did not take the new version: \(.reason)", (.events[] | "  \(.)")' <<<"$rollouts" >&2

@@ -43,7 +43,15 @@ task_arn="$(jq -er '.tasks[0].taskArn' <<<"$started")" || {
 task_id="${task_arn##*/}"
 echo "task $task_id of $task_definition started, waiting for it to stop"
 
-aws ecs wait tasks-stopped --cluster "$cluster" --tasks "$task_arn"
+waits_left="${TASK_WAITS:-4}"
+until aws ecs wait tasks-stopped --cluster "$cluster" --tasks "$task_arn"; do
+  waits_left=$((waits_left - 1))
+  if [ "$waits_left" -le 0 ]; then
+    echo "task $task_id of $task_definition is still running after ${TASK_WAITS:-4} waits of ten minutes. It was not stopped. Do not start it again until it ends." >&2
+    exit 1
+  fi
+  echo "task $task_id is still running, waiting again"
+done
 
 stopped="$(aws ecs describe-tasks --cluster "$cluster" --tasks "$task_arn" --output json)"
 containers="$(jq -c '[.tasks[0].containers[] | {name, exitCode, reason}]' <<<"$stopped")"
@@ -53,7 +61,6 @@ for container in $(jq -r '.[].name' <<<"$containers"); do
   aws logs get-log-events \
     --log-group-name "$log_group" \
     --log-stream-name "$task/$container/$task_id" \
-    --start-from-head \
     --output json | jq -r '.events[].message' || echo "no log stream for $container"
 done
 

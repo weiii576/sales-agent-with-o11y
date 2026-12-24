@@ -659,7 +659,7 @@ GitHub 的帳號名稱可以改。改掉之後，別人可以註冊同一個名�
 自動部署寫好的時候環境是關著的。「環境沒開就跳過」對真的帳號跑過，其餘只在本機用假的 AWS CLI 與 IAM policy simulator 驗過。下一次 `make aws-up` 之後要實際部署一次才算數。依照最可能出錯的順序：
 
 1. **改過的 `infra/run-task.sh`。** 它原本從 Terraform output 讀 task definition 與網路設定，現在改成讀 `infra/deploy-names.json` 並向 ECS 查 `worker` service 的網路。`make aws-up` 與 `make aws-down` 也走這條路，所以下一次 `make aws-up` 就會先驗到它，比自動部署還早。
-2. **deploy role 的權限。** 從來沒有任何東西用過這個 role。simulator 說十六個 action 都允許，但 simulator 不會告訴你 AWS CLI 實際上還多呼叫了什麼。
+2. **deploy role 的權限。** 從來沒有任何東西用過這個 role。simulator 說十六個 action 都允許，但 simulator 不會告訴你 AWS CLI 實際上還多呼叫了什麼。`ecs:RunTask` 只允許帶版本號的 task definition ARN，而 script 傳的是不帶版本號的名稱。如果第一次部署在 migration 那一步拿到 AccessDenied，就是這裡，要在 policy 加上不帶版本號的 ARN。
 3. **Actions 上的 OIDC 換憑證。** trust policy 的 `sub` 要和 GitHub 實際送出的字串一字不差。
 4. **確認 image 那一步。** 它假設 ECS 回報的 image digest 和 ECR 上的 digest 是同一個。在 runner 上建出來的 image 如果被推成 manifest list，兩個 digest 會不同，這一步會在部署其實成功時回報失敗。
 5. **換版的判定。** 它讀 ECS 的 `rolloutState`。成功、失敗、被取代三種情況的 JSON 是照文件寫的，沒有對到真的失敗過。
@@ -672,5 +672,6 @@ GitHub 的帳號名稱可以改。改掉之後，別人可以註冊同一個名�
 - execution role 可以讀 `/sales-agent/dev/` 底下的所有參數。三個 service 共用同一個 execution role，所以「web 拿不到模型金鑰」靠的是 task definition 沒有列出它，不是 IAM。要用 IAM 分開，得替每個 service 各建一個 execution role。
 - 自動部署只在環境開著時生效。環境關著時合併的東西要等下次開環境時手動補上，見「關掉與再開」。
 - 自動部署不會擋住和上一版不相容的 migration。那條限制靠寫 migration 的人遵守，見「migration 的限制」。
+- 一次性 task 最多等四十分鐘。超過時那一步失敗，但 task 還在跑，不會被停掉。它結束之前不要重跑部署，否則會有兩個 migration 同時跑。
 - worker 沒有健康檢查。worker 的 process 起得來但不做事的時候，ECS 會認為換版成功。
 - 每次部署的 smoke 會真的問一次「耳機保固多久？」。那一輪會進 LangSmith，也會被評審。

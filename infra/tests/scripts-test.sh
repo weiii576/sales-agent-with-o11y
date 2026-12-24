@@ -125,6 +125,13 @@ respond ecs-update-service.3 <<<"{\"service\": $(service worker ACTIVE 1 worker-
 respond ecs-describe-services <<<"$(services "$(service web ACTIVE 1 web-new COMPLETED)" "$(service api ACTIVE 1 api-rollback COMPLETED)" "$(service worker ACTIVE 1 worker-new COMPLETED)")"
 expect 1 "api did not take the new version" "$infra/roll-services.sh"
 
+scenario "a rollout fails when ECS stops describing a service that was rolled"
+respond ecs-update-service.1 <<<"{\"service\": $(service web ACTIVE 1 web-new IN_PROGRESS)}"
+respond ecs-update-service.2 <<<"{\"service\": $(service api ACTIVE 1 api-new IN_PROGRESS)}"
+respond ecs-update-service.3 <<<"{\"service\": $(service worker ACTIVE 1 worker-new IN_PROGRESS)}"
+respond ecs-describe-services <<<"{\"services\": [$(service web ACTIVE 1 web-new COMPLETED)], \"failures\": [{\"reason\": \"MISSING\"}]}"
+expect 1 "the outcome is unknown" "$infra/roll-services.sh"
+
 scenario "a rollout that never finishes fails at the timeout"
 respond ecs-update-service.1 <<<"{\"service\": $(service web ACTIVE 1 web-new IN_PROGRESS)}"
 respond ecs-update-service.2 <<<"{\"service\": $(service api ACTIVE 1 api-new IN_PROGRESS)}"
@@ -191,6 +198,9 @@ respond ecs-list-tasks <<<'{"taskArns": ["t1", "t2"]}'
 respond ecs-describe-tasks <<<'{"tasks": [{"containers": [{"imageDigest": "sha256:old"}]}, {"containers": [{"imageDigest": "sha256:new"}]}]}'
 respond ecr-describe-images <<<'{"imageDetails": [{"imageTags": ["abc1234", "live"]}]}'
 expect 1 "not every service runs exactly" "$infra/live-version.sh" abc1234
+
+scenario "live versions fail when ECS refuses to list tasks"
+expect 254 "fake aws has no response for ecs-list-tasks" "$infra/live-version.sh"
 
 scenario "live versions only report when no commit is expected"
 respond ecs-list-tasks <<<'{"taskArns": []}'

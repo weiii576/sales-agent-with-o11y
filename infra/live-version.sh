@@ -10,10 +10,9 @@ while IFS= read -r service; do services+=("$service"); done < <(jq -r '.services
 live='[]'
 for service in "${services[@]}"; do
   repository="$(jq -r --arg service "$service" '.repositories[$service]' "$names")"
+  listed="$(aws ecs list-tasks --cluster "$cluster" --service-name "$service" --desired-status RUNNING --output json)"
   tasks=()
-  while IFS= read -r task; do tasks+=("$task"); done < <(
-    aws ecs list-tasks --cluster "$cluster" --service-name "$service" --desired-status RUNNING --output json | jq -r '.taskArns[]'
-  )
+  while IFS= read -r task; do tasks+=("$task"); done < <(jq -r '.taskArns[]' <<<"$listed")
   digests='[]'
   if [ "${#tasks[@]}" -gt 0 ]; then
     digests="$(aws ecs describe-tasks --cluster "$cluster" --tasks "${tasks[@]}" --output json |
