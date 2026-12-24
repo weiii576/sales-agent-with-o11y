@@ -353,7 +353,7 @@ repo 是私有的，Actions 的分鐘數超過免費額度就要付費。每個 
 | 環境沒開（最常見） | 一個 job，實際十幾秒 | 1 |
 | 真的部署 | 查環境的 job 加部署的 job | 估計 10 到 14 |
 
-部署的 job 用 `ubuntu-24.04-arm`，和 ECS 的 task 同樣是 ARM64，建 image 不用模擬。image 的 layer 快取放在 GitHub Actions 的 cache，只改知識庫或程式時不用重裝套件。
+部署的 job 用 `ubuntu-24.04-arm`，和 ECS 的 task 同樣是 ARM64，建 image 不用模擬。image 的 layer 快取放在 GitHub Actions 的 cache，只改知識庫或程式時不用重裝套件。在這個 PR 的 CI 上量到的數字：沒有快取時建三個 image 要 67 秒，快取命中時 32 秒，快取是空的或套件有變動、要重新寫入快取時超過 4 分 50 秒。所以快取平常每次省半分鐘，改 `uv.lock` 或 `pnpm-lock.yaml` 的那一次會多花幾分鐘。
 
 真的部署的時間大部分不在建 image，而在等 AWS：兩個一次性 task 各一到兩分鐘，換版三到五分鐘。這是估計，第一次實際部署後才有數字。
 
