@@ -13,7 +13,7 @@
 - 三個 ECR repository：`sales-agent/web`、`sales-agent/api`、`sales-agent/worker`。
 - 七個參數的容器，在 SSM Parameter Store，型別是 SecureString。四個是後端的金鑰，三個是後台登入的設定。Terraform 只建容器，值由你寫入。
 - `sales.weiii576.com` 的 ACM 憑證，以及驗證用的 DNS 紀錄。
-- GitHub OIDC provider 與一個 deploy role，只有這個 repo 的 `main` 分支能用。
+- GitHub OIDC provider 與一個 deploy role，只有這個 repo 的 `main` 分支能用。自動部署的 workflow 用它。
 - 四個 CloudWatch log group，保留 14 天。
 
 `infra/app`（可拆）：
@@ -31,6 +31,8 @@
 `weiii576.com` 的 hosted zone 是註冊網域時自動建的。兩個 stack 都只讀它，不管理它。拆掉任何一個 stack 都不會動到它。
 
 `infra/modules/naming` 是兩個 stack 共用的命名規則。`app` 靠名稱找到 `bootstrap` 建的東西，`bootstrap` 的 deploy role 也靠名稱指到 `app` 的 cluster。名稱只在這裡定義一次。
+
+`infra/` 底下的 shell script 不讀 Terraform state。它們從 `infra/deploy-names.json` 讀 cluster、service、task definition、log group、repository 的名稱與網址。三個 Terraform 測試會比對這個檔案和 stack 實際用的名稱，對不上就失敗，所以兩邊不會各走各的。
 
 ## 事前準備
 
@@ -173,7 +175,9 @@ make aws-up
 
 `aws-down` 先把資料庫 dump 到 S3，確認檔案寫入後才 `terraform destroy`。dump 失敗就不會 destroy。
 
-`aws-up` 發現 bucket 裡有 dump，就還原它，再補跑 migration 與索引同步。
+`aws-up` 發現 bucket 裡有 dump，就還原它，再補跑 migration 與索引同步。最後它會印出每個 service 正在跑哪一個 commit 的 image。
+
+環境關著的時候合併進 `main` 的東西不會被部署，`live` 這個 tag 會停在關掉前的版本。所以 `make aws-up` 之前先跑一次 `make aws-push`，把目前的 commit 推成 `live`。忘了也沒關係：環境開起來之後，到 GitHub 的 Actions 頁手動執行 `deploy` workflow，或在本機跑 `make aws-deploy`。
 
 不要直接跑 `terraform destroy`。那樣不會先 dump，資料庫的內容會消失。
 
@@ -190,11 +194,177 @@ make aws-up
 
 dump 固定寫到同一個 key。bucket 有版本，舊的 dump 保留 5 份，最多 30 天。
 
+## 自動部署
+
+`.github/workflows/deploy.yml` 負責。環境開著的時候，合併進 `main` 之後不用再做任何事，新版本會自己上線。
+
+### 什麼時候會跑
+
+- 有 commit 進到 `main`。
+- 在 GitHub 的 Actions 頁選 `deploy`，按 Run workflow。只能選 `main`。選別的分支不會做任何事。
+
+它不會在 pull request 上跑。它不合併任何東西，也不核准任何東西。知識庫修正的 PR 仍然由你合併，修正迴圈仍然由 AWS 上的 worker 自己跑。
+
+### 環境沒開的時候
+
+平常環境是關著的，這是正常狀態。workflow 第一步就是查環境在不在，只讀不寫，十幾秒結束：
+
+| 查到的狀態 | 意思 | workflow 怎麼做 |
+| --- | --- | --- |
+| `absent` | cluster 不存在，或是已經拆掉 | 什麼都不建、什麼都不部署，這次執行算成功，摘要寫明跳過 |
+| `up` | cluster 是 `ACTIVE`，三個 service 都是 `ACTIVE`，而且各自要求至少一個 task | 開始部署 |
+| `partial` | cluster 在，但 service 還沒建好、正在拆，或 task 數被設成 0 | 不部署，這次執行算失敗 |
+
+`partial` 會出現在 `make aws-up` 或 `make aws-down` 跑到一半的時候，也會出現在其中一個失敗、留下半套環境的時候。前者等它跑完再手動執行一次 workflow 就好。後者代表有東西還在收費，需要你去看，所以用失敗來提醒，不默默跳過。
+
+還沒設定 `AWS_DEPLOY_ROLE_ARN` 時，workflow 連 AWS 都不會碰，在摘要寫「還沒設定」，這次執行也算成功。
+
+你可以自己查：
+
+```
+make aws-environment
+```
+
+### 只要設定一次的事
+
+1. 讓 deploy role 拿到這份 workflow 需要的權限。這會改 `bootstrap` 裡的一條 IAM policy，不動其他東西：
+
+   ```
+   make aws-bootstrap-plan
+   make aws-bootstrap-apply
+   ```
+
+   計畫應該只有一行 `aws_iam_role_policy.deploy will be updated in-place`，`0 to add, 1 to change, 0 to destroy`。
+
+2. 把 deploy role 的 ARN 設成 GitHub 的 repository variable。它是 variable 不是 secret，因為它不是密碼，但 workflow 會把帳號 ID 從 log 裡遮掉：
+
+   ```
+   gh variable set AWS_DEPLOY_ROLE_ARN --body "$(terraform -chdir=infra/bootstrap output -raw deploy_role_arn)"
+   ```
+
+GitHub 上不放任何長期的 AWS 金鑰。workflow 每次執行向 GitHub 要一張 OIDC token，拿它向 AWS 換一組一小時內失效的憑證。AWS 只認 `main` 分支換來的 token。區域寫在 workflow 裡，是 `us-east-1`。
+
+### 部署時依序做什麼
+
+| 步驟 | 指令 | 做什麼 | 失敗時 |
+| --- | --- | --- | --- |
+| 1 | `make aws-push` | 建三個 image，各推兩個 tag：這個 commit 與 `live` | 線上沒有任何改變 |
+| 2 | `make aws-environment REQUIRE=up` | 再確認一次環境還開著 | 線上沒有任何改變。`live` 已經指向新 image |
+| 3 | `make aws-migrate` | 用新 image 跑 `alembic upgrade head` | service 沒被碰，繼續跑舊版 |
+| 4 | `make aws-redeploy` | 請三個 service 換成新 image，等到每一個都換完或失敗 | ECS 把失敗的 service 退回上一版，舊的 task 一直在服務 |
+| 5 | `make aws-live-is-this-commit` | 確認三個 service 實際在跑的 image 就是這個 commit 的 | 新版已上線，但不是這個 commit |
+| 6 | `make aws-reindex` | 讓 index 和 image 裡的知識庫、已核准的問答一致 | 新版程式已上線，index 還是舊的 |
+| 7 | `make aws-smoke` | 從外面像訪客一樣打六個請求，結果不對就失敗 | 新版已上線，有東西不對 |
+
+migration 一定在任何新版程式開始服務之前跑完。
+
+第 6 步每次都跑，不看這次改了哪些檔案。原因有兩個。第一，沒有東西變的時候它很便宜：它比對每個 chunk 的雜湊，一樣的就不重算 embedding，只花一個跑一分鐘左右的 task，不到一美分。第二，「這次 push 改了什麼」不等於「線上的 index 差了什麼」。環境關著時合併的修正都沒被部署，下一次部署要一次補上，只有直接比對 index 才算得準。
+
+workflow 不設路徑過濾。知識庫放在 image 裡，只改 `kb/` 的 commit 也必須部署。
+
+### 部署中的請求會怎樣
+
+- ECS 先啟動新的 task，等 load balancer 連續兩次健康檢查拿到 200，才把流量切過去，然後才停舊的。任何時候都有一個健康的 task 在服務。
+- 舊的 task 被移出 load balancer 之後還有 30 秒可以把正在串流的回答講完。超過 30 秒還沒講完的回答會被切斷。
+- worker 沒有 load balancer。新舊兩個 worker 會同時存在一小段時間，它們從同一個 Postgres 佇列領工作，不會重複領。舊 worker 被停掉時正在跑的工作會被標成卡住，新 worker 每分鐘檢查一次並重跑。
+
+### migration 的限制
+
+換版的那幾分鐘裡，**舊版程式會對著新版 schema 跑**。migration 在第 3 步就套用了，舊的 task 要到第 4 步結束才停。migration 成功但換版失敗時，舊版會一直對著新 schema 跑，直到下一次部署成功。
+
+所以每一個 migration 都要讓上一版程式還能正常運作：
+
+- 可以：新增表、新增可為空或有預設值的欄位、新增 index。
+- 不可以在同一個 PR 做：刪掉或改名舊版還在讀寫的欄位或表、把舊版不會填的欄位設成 `NOT NULL` 而沒有預設值、改變舊版寫入的值的意義。
+- 要刪或改名時分兩次部署。第一次讓程式不再使用它，第二次才在 migration 裡刪掉。
+
+migration 不會自動退回。換版失敗時 ECS 退回的是程式，不是 schema。這也是為什麼舊版一定要能在新 schema 上跑。
+
+### 自動退回什麼，不退回什麼
+
+| 東西 | 失敗時 |
+| --- | --- |
+| service 的程式版本 | ECS 自動退回。新 task 起不來或健康檢查不過時，deployment circuit breaker 會停止換版，回到上一版的 image |
+| 已經換成功的其他 service | 不退回。例如 api 成功、web 失敗，api 留在新版，web 留在舊版 |
+| 資料庫 schema | 不退回 |
+| ECR 的 `live` tag | 不退回，它已經指向新 image |
+| index | 不退回 |
+
+最後兩項的意思是：部署失敗後，在修好之前不要跑 `make aws-up` 或 `make aws-redeploy`，它們會把 `live` 指到的壞版本再換上去。
+
+ECS 記得每個 service 上一版用的是哪個 image digest，不是 tag。所以 `live` 被推到新 image 之後，舊的 task 重啟時拿到的仍然是舊 image，退回時回到的也是舊 image。
+
+### 部署失敗時怎麼辦
+
+GitHub 的執行頁會標出是哪一步失敗。
+
+| 失敗的步驟 | 線上狀態 | 先看什麼 | 怎麼處理 |
+| --- | --- | --- | --- |
+| 查環境，結果是 `partial` | 沒變 | `make aws-environment` 印出每個 service 的狀態 | 等 `make aws-up` 或 `make aws-down` 跑完，再手動執行 workflow |
+| 建 image 或推 image | 沒變 | 那一步的 log | 修好後再合併，或重跑這次執行 |
+| migration | 舊版在跑，schema 沒變 | 那一步印出的 task log。這次要套用的 migration 全部在同一個 transaction 裡，其中一個失敗就整批退回 | 修 migration，再合併一次 |
+| 換版 | 失敗的 service 回到舊版，成功的留在新版 | 那一步印出的 ECS 事件，然後 `make aws-logs PROCESS=<service>` | 修好後再合併。要立刻回到一致的舊版，重跑上一次成功的部署 |
+| 確認 image | 新版已上線，但 image 不是這個 commit | 那一步印出的 tag。通常是有人同時從本機推了 `live` | 手動執行 workflow |
+| 同步 index | 新版程式配舊 index | 那一步印出的 task log | `make aws-reindex` |
+| smoke | 新版已上線，有檢查不過 | 那一步列出哪一項不對，然後 `make aws-logs PROCESS=api` 與 `PROCESS=web` | 修好後再合併，或重跑上一次成功的部署 |
+
+「重跑上一次成功的部署」：在 Actions 頁打開那一次執行，按 Re-run all jobs。它會重建那個 commit 的 image，再推成 `live` 並換版。這是退版的方法。注意它不會退回 schema。
+
+### 手動部署
+
+三種方式，做的事完全一樣：
+
+- Actions 頁的 Run workflow。
+- 重跑某一次執行，部署的是那一次的 commit。
+- 在本機：
+
+  ```
+  make aws-deploy
+  ```
+
+`make aws-deploy` 先查環境是不是 `up`，再依序呼叫上面那七個 target。workflow 的每一步也只是呼叫同一個 target，`make infra-scripts-check` 會檢查兩邊的順序相同。
+
+### 怎麼知道線上是哪一版
+
+- `make aws-live`：列出每個 service 實際在跑的 image digest，以及 ECR 上那個 digest 掛著哪些 tag。tag 就是 git commit。
+- 每一次部署的執行摘要有同一份清單。
+- api 的 `/healthz` 會回 `app_version`，但它從外面連不到。LangSmith 上每個 trace 的 metadata 也有 `app_version`。
+
+### 一次只跑一個
+
+所有部署排成一列，不會同時跑兩個，也不會中斷正在跑的那一個。正在跑的時候又合併了兩次，GitHub 只留最新的那一次排隊，中間那一次會被取消。因為 `main` 是一條線，最新的 commit 已經包含中間那個。
+
+### 和本機指令同時跑
+
+| 情況 | 會怎樣 |
+| --- | --- |
+| 部署進行中，本機跑 `make aws-push` | 兩邊都在推 `live`，後推的贏。第 5 步會發現 service 跑的不是這個 commit，這次部署算失敗 |
+| 部署進行中，本機跑 `make aws-redeploy` | ECS 用新的 deployment 取代 workflow 的那一個。workflow 會把它回報成失敗，但 service 會換到當時的 `live` |
+| `make aws-up` 還沒跑完就合併 | 狀態是 `partial`，不部署，執行失敗。跑完後手動執行 workflow |
+| `make aws-down` 正在 dump 時合併 | 這時環境看起來是開著的，workflow 會開始建 image。等它要跑 migration 時再查一次，環境已經在拆就停下來。就算搶在拆之前跑了 migration，dump 也已經開始，`pg_dump` 讀的是一致的快照，migration 會等它結束才拿得到鎖。最壞的結果是一次失敗的執行，以及 `live` 指向新 image，下次 `make aws-up` 會用它並補跑 migration |
+| `make aws-down` 已經在拆 service 時合併 | 狀態是 `partial`，不部署，執行失敗。這次可以不理它 |
+
+### Actions 的用量
+
+repo 是私有的，Actions 的分鐘數超過免費額度就要付費。每個 job 不滿一分鐘算一分鐘。
+
+| 情況 | 跑了什麼 | 計費分鐘 |
+| --- | --- | --- |
+| 環境沒開（最常見） | 一個 job，實際十幾秒 | 1 |
+| 真的部署 | 查環境的 job 加部署的 job | 估計 10 到 14 |
+
+部署的 job 用 `ubuntu-24.04-arm`，和 ECS 的 task 同樣是 ARM64，建 image 不用模擬。image 的 layer 快取放在 GitHub Actions 的 cache，只改知識庫或程式時不用重裝套件。
+
+真的部署的時間大部分不在建 image，而在等 AWS：兩個一次性 task 各一到兩分鐘，換版三到五分鐘。這是估計，第一次實際部署後才有數字。
+
 ## 日常操作
 
 | 指令 | 做什麼 |
 | --- | --- |
-| `make aws-push` 然後 `make aws-redeploy` | 部署新版程式或新的知識庫內容 |
+| `make aws-deploy` | 部署目前的 commit：建 image、推上去、跑 migration、換版、同步 index、檢查。和自動部署做的事一樣 |
+| `make aws-environment` | 查環境是 `up`、`absent` 還是 `partial`。只讀 |
+| `make aws-live` | 列出每個 service 實際在跑哪個 commit 的 image。只讀 |
+| `make aws-redeploy` | 只請三個 service 重新拉 `live` 並換版，等到換完或失敗。改了 SSM 參數之後用它 |
 | `make aws-migrate` | `alembic upgrade head` |
 | `make aws-seed` | `python -m sales_core.seed seeds/products.yaml` |
 | `make aws-reindex` | `python -m sales_core.index.cli`，可加 `DOC=<路徑>` |
@@ -204,15 +374,16 @@ dump 固定寫到同一個 key。bucket 有版本，舊的 dump 保留 5 份，�
 | `make aws-logs PROCESS=web` | 看 log，可以是 `web`、`api`、`worker`、`ops` |
 | `make aws-app-plan` | 只看計畫，不改東西 |
 
-一次性工作都用 `ops` 這個 task definition。它跑的是 api 的 image，只換掉指令。`infra/run-task.sh` 負責啟動 task、等它結束、印出 log，exit code 不是 0 就失敗。
+一次性工作都用 `ops` 這個 task definition。它跑的是 api 的 image，只換掉指令。`infra/run-task.sh` 負責啟動 task、等它結束、印出 log，exit code 不是 0 就失敗。task 要放進哪個 subnet 與 security group，它直接向 ECS 查 `worker` service 的設定來用，所以不需要 Terraform state。
 
-知識庫放在 image 裡。合併一個知識庫修正的 PR 之後，要 `git pull`、`make aws-push`、`make aws-redeploy`、`make aws-reindex`。`worker` 每十分鐘會自己跑一次修正迴圈，也可以用 `make aws-loop` 立刻跑。
+知識庫放在 image 裡。環境開著時，合併一個知識庫修正的 PR 之後自動部署會建新 image、換版、同步 index，不用動手。`worker` 每十分鐘會自己跑一次修正迴圈，接著驗證那個修正，也可以用 `make aws-loop` 立刻跑。
 
 ## 檢查
 
 | 指令 | 需要 AWS 憑證 | 做什麼 |
 | --- | --- | --- |
-| `make infra-check` | 不用 | `terraform fmt -check` 與兩個 stack 的 `terraform validate` |
+| `make infra-check` | 不用 | `terraform fmt -check`、兩個 stack 的 `terraform validate`、命名規則與 deploy role 的 Terraform 測試 |
+| `make infra-scripts-check` | 不用 | shellcheck 檢查 `infra/` 的 script，actionlint 檢查 workflow，再用假的 AWS CLI 跑部署 script 的測試 |
 | `make infra-security` | 不用 | checkov 靜態安全檢查 |
 | `make docker-lint` | 不用 | hadolint 檢查兩個 Dockerfile |
 | `make images-env-check` | 不用 | 確認 `.env` 類的檔案進不了 image。要先跑過 `make images` |
@@ -228,7 +399,14 @@ dump 固定寫到同一個 key。bucket 有版本，舊的 dump 保留 5 份，�
 - 送到 api 的路徑不能用萬用字元，也不能在 `/api/` 以外。把 `/api/*` 或 `/internal/...` 填進去，計畫會直接失敗。
 - 後台登入的設定只給 web，`ADMIN_SERVICE_TOKEN` 只給 web 與 api。
 
-表中前四個指令 CI 也會跑。`make aws-app-test` 需要憑證，所以 CI 不跑。
+- 換版失敗時會退回上一版：三個 service 都開了 deployment circuit breaker 與 rollback，先起新 task 才停舊 task，新 task 有一分鐘的啟動時間，健康檢查要連續兩次 200。
+- `infra/deploy-names.json` 裡的 cluster、service、task definition、網址，和這個 stack 實際建的一樣。
+
+表中前五個指令 CI 也會跑。`make aws-app-test` 需要憑證，所以 CI 不跑。
+
+`make infra-check` 裡的兩個 Terraform 測試不需要憑證。一個檢查 `infra/deploy-names.json` 和命名規則一致。另一個檢查 deploy role：只信任這個 repo 的 `main` 分支、允許的 action 剛好是下面那張表列的十六個、每個資源都指到這個專案自己的東西、只有兩個 AWS 不提供資源層級限制的 action 用 `*`。
+
+`make infra-scripts-check` 的 script 測試不連 AWS。它把 `aws` 換成一支回放固定 JSON 的假程式，檢查這些行為：拆掉的環境回報 `absent` 並成功、半套環境回報 `partial` 並失敗、換版在 deployment 完成時成功、circuit breaker 判定失敗時失敗、deployment 已經被 rollback 取代而 service 看起來穩定時也失敗、逾時失敗、一次性 task 的 exit code 不是 0 時失敗、環境已拆時不會呼叫 `run-task`。
 
 `make images-env-check` 做兩件事。第一，它在一個暫存資料夾放十一個假的 `.env` 檔，套用 repo 的 `.dockerignore`，看有沒有任何一個進得了 build。第二，它列出三個 image 裡的所有檔案，找到 `.env` 開頭的檔案就失敗。
 
@@ -328,24 +506,53 @@ Terraform 在 `app` 裡產生一組隨機密碼，寫進 SSM 參數，再讀回�
 - 三個 service 沒有 task role。程式不呼叫任何 AWS API。
 - execution role 只能拉這個專案的三個 image、寫這個專案的 log、讀 `/sales-agent/dev/` 底下的參數。
 - 每個 process 只拿到它需要的金鑰。
-- 部署失敗時 ECS 會自動退回上一版。
+- 換版失敗時 ECS 會自動退回上一版。換版時先起新的再停舊的（minimum healthy 100%，maximum 200%）。
 - 修正迴圈由 worker 自己每十分鐘跑一次，所以不需要 EventBridge Scheduler。
 
 ### image tag
 
 service 固定跑 `live` 這個 tag，所以 ECR 的 tag 是可覆寫的。部署就是推一個新的 `live`，再請 service 重啟。
 
-這樣 task definition 只有 Terraform 會改，CD 不用註冊新的 task definition，deploy role 也就不需要那個權限。每個 image 同時有 git commit 的 tag，要退版時把舊的 commit 重新標成 `live`。image 裡的 `APP_VERSION` 是建置時寫入的，所以 trace 上的版本跟著 image 走。
+這樣 task definition 只有 Terraform 會改，自動部署不用註冊新的 task definition，deploy role 也就不需要那個權限。每個 image 同時有 git commit 的 tag。要退版時重跑那個 commit 的部署，它會把那個 commit 重新推成 `live`。image 裡的 `APP_VERSION` 是建置時寫入的，所以 trace 上的版本跟著 image 走。
+
+代價是 `live` 會動。ECS 在每次換版開始時把 tag 解析成 digest 並記住，同一次換版裡的 task 都用那個 digest，所以推了新的 `live` 不會讓正在跑的 service 悄悄換版。一次性的 `ops` task 不一樣，它每次啟動都拉當時的 `live`。
 
 ### deploy role
 
-給之後的 CD 用。現在還沒有任何 workflow 用它。它能做的事：
+自動部署的 workflow 用它，沒有別人用。下表是 workflow 每一步呼叫的 AWS API，以及 `infra/bootstrap/deploy_role.tf` 裡允許它的那一條 statement。
 
-- 推 image 到這三個 repository。
-- 查看與重啟這個 cluster 的 service。
-- 在這個 cluster 跑 `ops` task，並查看 task。
+| 步驟 | AWS action | 資源範圍 | statement |
+| --- | --- | --- | --- |
+| 換取憑證 | `sts:AssumeRoleWithWebIdentity` | trust policy：只有這個 repo 的 `main` | trust policy |
+| 每個 target 開頭的帳號檢查 | `sts:GetCallerIdentity` | 不需要權限 | |
+| 查環境 | `ecs:DescribeClusters` | 這個 cluster | `SeeWhetherTheEnvironmentIsUp` |
+| 查環境、換版時輪詢、查一次性 task 要用的網路 | `ecs:DescribeServices` | 這個 cluster 的 `web`、`api`、`worker` | `RollProjectServices` |
+| 登入 registry | `ecr:GetAuthorizationToken` | `*`，AWS 沒有更小的範圍 | `LogInToTheRegistry` |
+| 推 image | `ecr:BatchCheckLayerAvailability`、`ecr:InitiateLayerUpload`、`ecr:UploadLayerPart`、`ecr:CompleteLayerUpload`、`ecr:PutImage`、`ecr:BatchGetImage` | 三個 repository | `PushProjectImages` |
+| 跑 migration、同步 index | `ecs:RunTask` | `ops` 這個 task definition，而且只能在這個 cluster | `RunTheOpsTask` |
+| 同上，把 execution role 交給 task | `iam:PassRole` | 只有 execution role，只能交給 `ecs-tasks.amazonaws.com` | `HandTheExecutionRoleToEcsTasks` |
+| 等 task 結束、讀 exit code、讀 task 的 image digest | `ecs:DescribeTasks` | 這個 cluster 的 task | `WatchProjectTasks` |
+| 印出 task 的 log | `logs:GetLogEvents` | `ops` log group 裡 `ops/` 開頭的 stream | `ReadTheLogOfOpsTasks` |
+| 換版 | `ecs:UpdateService` | 這個 cluster 的三個 service | `RollProjectServices` |
+| 找出每個 service 的 task | `ecs:ListTasks` | `*`，但條件限定這個 cluster。AWS 沒有更小的範圍 | `ListTheTasksOfProjectServices` |
+| 查 digest 掛著哪些 tag | `ecr:DescribeImages` | 三個 repository | `NameTheCommitOfARunningImage` |
+| smoke | 不呼叫 AWS | | |
 
-它不能改 Terraform 管的任何東西，也不能直接讀金鑰。但要知道一件事：能推 image 又能重啟 service 的身分，等於能在有金鑰的 container 裡跑任意程式。這是部署權限本身的性質。防線是 trust policy 只認這個 repo 的 `main` 分支。
+image 的 layer 快取放在 GitHub，不放 ECR，所以不需要從 ECR 拉 image 的權限。
+
+它做不到的事，都用 IAM policy simulator 對這份 policy 確認過：
+
+- 跑 `db-dump`、`db-restore` 或任何 service 的 task definition，或在別的 cluster 跑 task。
+- 把 `database-backup` 這個 role 交給 task。
+- 註冊新的 task definition、刪 service、停 task、進 container 執行指令。
+- 刪 image、推到別的 repository。
+- 讀 service 的 log、讀 dump task 的 log。
+- 直接讀 SSM 參數、Terraform state、資料庫 dump。
+- 改自己的權限。
+
+但要知道一件事：能推 image 又能換版的身分，等於能在有金鑰的 container 裡跑任意程式。能用任意指令跑 `ops` task 也一樣。這是部署權限本身的性質，IAM 擋不住。防線是 trust policy 只認這個 repo 的 `main` 分支，也就是只有合併進 `main` 的程式能用這個 role。所以誰能合併進 `main`，誰就有這些權限。
+
+還有一件事：workflow 會把 `ops` task 的 log 印在 Actions 的 log 裡，migration 的錯誤訊息才看得到。repo 改成公開之後，這些 log 任何人都能讀。目前 migration 與索引同步的輸出沒有顧客資料，但把 repo 公開之前要再看一次。
 
 ### 其他
 
@@ -435,7 +642,7 @@ GitHub 的帳號名稱可以改。改掉之後，別人可以註冊同一個名�
 
 ## 還沒驗證的事
 
-到目前為止沒有執行過 `terraform apply`。下面這些只有實際建一次才知道。
+下面這些寫的時候還沒有實際跑過。2026-12-24 第一次 `make aws-up` 與 `make aws-down` 已經成功，驗到了建立順序、資料庫密碼、憑證、SSE 串流。還沒驗到的是還原、線上後台的 GitHub 登入，以及下一段的自動部署。
 
 - 整個 `app` 的建立順序。`terraform plan` 通過，不代表 apply 時每個資源都建得起來。
 - 資料庫密碼的寫法：先寫進 SSM 再讀回來給 RDS。這用到比較新的 Terraform 功能，是第一次 apply 最可能出錯的地方。
@@ -443,13 +650,27 @@ GitHub 的帳號名稱可以改。改掉之後，別人可以註冊同一個名�
 - `db-dump` 與 `db-restore` 兩個 container 之間的先後與共用磁碟。
 - 憑證的 DNS 驗證要多久。
 - 第一次連 `sales.weiii576.com` 時，你的 DNS 可能還記著「這個名稱不存在」，最長十五分鐘。`aws-smoke` 在這段時間會失敗，晚點再跑就好。
-- deploy role 的權限夠不夠。還沒有 workflow 用過它。
 - 經過真的 load balancer 的 SSE 串流。本機只驗過經過 Next.js 的串流。
 - 經過真的 load balancer 與真的 GitHub 的後台登入。本機用正式版的 image 驗過：設了 `AUTH_URL` 之後，登入會導向 GitHub，而且帶的 callback 是 `https://sales.weiii576.com/admin/auth/callback/github`。GitHub 那一段要實際部署才驗得到。
 - 用 `for_each` 一次產生兩個 ephemeral 密碼的寫法。計畫通過，apply 沒跑過。
+
+### 自動部署還沒驗證的部分
+
+自動部署寫好的時候環境是關著的。「環境沒開就跳過」對真的帳號跑過，其餘只在本機用假的 AWS CLI 與 IAM policy simulator 驗過。下一次 `make aws-up` 之後要實際部署一次才算數。依照最可能出錯的順序：
+
+1. **改過的 `infra/run-task.sh`。** 它原本從 Terraform output 讀 task definition 與網路設定，現在改成讀 `infra/deploy-names.json` 並向 ECS 查 `worker` service 的網路。`make aws-up` 與 `make aws-down` 也走這條路，所以下一次 `make aws-up` 就會先驗到它，比自動部署還早。
+2. **deploy role 的權限。** 從來沒有任何東西用過這個 role。simulator 說十六個 action 都允許，但 simulator 不會告訴你 AWS CLI 實際上還多呼叫了什麼。
+3. **Actions 上的 OIDC 換憑證。** trust policy 的 `sub` 要和 GitHub 實際送出的字串一字不差。
+4. **確認 image 那一步。** 它假設 ECS 回報的 image digest 和 ECR 上的 digest 是同一個。在 runner 上建出來的 image 如果被推成 manifest list，兩個 digest 會不同，這一步會在部署其實成功時回報失敗。
+5. **換版的判定。** 它讀 ECS 的 `rolloutState`。成功、失敗、被取代三種情況的 JSON 是照文件寫的，沒有對到真的失敗過。
+6. **runner 上推 image。** 本機推過，runner 上的 Docker 版本與 buildx 設定不同。
+7. **smoke 的 SSE 判定。** 它在串流裡找 `event: final`。本機的 fixture 是這個格式，經過 load balancer 的實際輸出要再看一次。
 
 ## 已知的限制
 
 - 限流是每個 container 各算各的。api 只開一個 task 時沒有差別。
 - execution role 可以讀 `/sales-agent/dev/` 底下的所有參數。三個 service 共用同一個 execution role，所以「web 拿不到模型金鑰」靠的是 task definition 沒有列出它，不是 IAM。要用 IAM 分開，得替每個 service 各建一個 execution role。
-- 還沒有自動部署。合併到 `main` 之後要自己跑 `make aws-push` 與 `make aws-redeploy`。
+- 自動部署只在環境開著時生效。環境關著時合併的東西要等下次開環境時手動補上，見「關掉與再開」。
+- 自動部署不會擋住和上一版不相容的 migration。那條限制靠寫 migration 的人遵守，見「migration 的限制」。
+- worker 沒有健康檢查。worker 的 process 起得來但不做事的時候，ECS 會認為換版成功。
+- 每次部署的 smoke 會真的問一次「耳機保固多久？」。那一輪會進 LangSmith，也會被評審。
