@@ -84,6 +84,24 @@ describe("case detail", () => {
     );
   });
 
+  it("marks a case whose review the simulator wrote, and says who still decides", () => {
+    show("case-proposed-answer");
+    expect(screen.getByText("模擬審核", { selector: "span" })).toBeTruthy();
+    expect(screen.getByText(/沒有人審過那一輪對話/).textContent).toContain(
+      "合併 PR 與核准問答仍然由你決定",
+    );
+    expect(within(section("時間軸")).getByText("模擬審核")).toBeTruthy();
+    expect(within(section("時間軸")).queryByText("人工審核")).toBeNull();
+    expect(within(section("審核結果")).getByText("模擬器填的正確答案")).toBeTruthy();
+  });
+
+  it("shows no simulated mark on a case a person reviewed", () => {
+    show("case-verified");
+    expect(screen.queryByText("模擬審核")).toBeNull();
+    expect(within(section("時間軸")).getByText("人工審核")).toBeTruthy();
+    expect(within(section("審核結果")).getByText("審核者寫的正確答案")).toBeTruthy();
+  });
+
   it("shows the whole timeline of a verified case in order, in Taipei time", () => {
     show("case-verified");
     const steps = within(section("時間軸")).getAllByRole("listitem");

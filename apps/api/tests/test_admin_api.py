@@ -123,6 +123,7 @@ CASES: dict[str, dict[str, Any]] = {
         "question": "請問訂單可以選擇宅配貨到付款嗎？",
         "correction": "單筆訂單 10,000 元以下可選擇宅配貨到付款。",
         "qa_entry_id": DRAFT_ANSWER,
+        "simulated_review": True,
         "regression_pull_request_url": REGRESSION_PULL_REQUEST,
         "flagged_at": _hours(7),
         "confirmed_at": _hours(8),
@@ -576,6 +577,7 @@ def test_cases_are_listed_newest_first_with_the_time_each_entered_its_state(
     assert by_run_id[str(VERIFIED)]["state_since"] == "2026-12-20T16:00:00Z"
     assert by_run_id[str(PROPOSED_ANSWER)]["next_step"] == "owner_approves_answer"
     assert [case["run_id"] for case in cases if case["gate_failed"]] == [str(VERIFIED)]
+    assert [case["run_id"] for case in cases if case["simulated_review"]] == [str(PROPOSED_ANSWER)]
     _matches_fixture("cases", response.json())
 
 
@@ -590,6 +592,7 @@ def test_case_detail_says_what_the_case_waits_for(bench: AdminBench, name: str) 
     assert body["next_step"] == EXPECTED_NEXT_STEP[name]
     assert [step["state"] for step in body["timeline"]][-1] == body["state"]
     assert body["timeline"][-1]["at"] == body["state_since"]
+    assert body["simulated_review"] is (name == "proposed-answer")
     _matches_fixture(f"case-{name}", body)
 
 

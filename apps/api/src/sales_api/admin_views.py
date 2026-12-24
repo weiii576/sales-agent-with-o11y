@@ -91,6 +91,7 @@ class CaseSummaryView(BaseModel):
     question: MaskedText | None
     next_step: NextStep | None
     gate_failed: bool
+    simulated_review: bool
 
 
 class CasesView(BaseModel):
@@ -232,6 +233,7 @@ def _summary_fields(record: CaseRecord, answer_statuses: AnswerStatuses) -> dict
         "question": case.question,
         "next_step": next_step(case, answer_statuses),
         "gate_failed": any(not gate["passed"] for gate in record.gates),
+        "simulated_review": case.simulated_review,
     }
 
 

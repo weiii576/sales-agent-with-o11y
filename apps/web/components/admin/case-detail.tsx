@@ -7,12 +7,13 @@ import {
   FINISHED_COPY,
   GATE_FAILED_COPY,
   NEXT_STEP_COPY,
+  SIMULATED_REVIEW_COPY,
 } from "@/lib/admin/copy";
 import { elapsedBetween, formatTaipeiTime } from "@/lib/admin/format";
 import type { LinkHosts } from "@/lib/admin/links";
 import type { CaseDetail, Gate, Target, Verification } from "@/lib/admin/schema";
 
-import { FailureTypeBadge, PassBadge, StateBadge } from "./badges";
+import { FailureTypeBadge, PassBadge, SimulatedReviewBadge, StateBadge } from "./badges";
 import { Code, ExternalLink, FOCUS_RING, Section } from "./parts";
 
 function NextStepCallout({ detail, linkHosts }: { detail: CaseDetail; linkHosts: LinkHosts }) {
@@ -130,7 +131,7 @@ function Timeline({ detail, now }: { detail: CaseDetail; now: string }) {
           <dd>{detail.flagged_at ? formatTaipeiTime(detail.flagged_at) : "沒有紀錄"}</dd>
         </div>
         <div className="flex gap-2">
-          <dt>人工審核</dt>
+          <dt>{detail.simulated_review ? SIMULATED_REVIEW_COPY.label : "人工審核"}</dt>
           <dd>{formatTaipeiTime(detail.reviewed_at)}</dd>
         </div>
       </dl>
@@ -152,7 +153,9 @@ function Review({ detail }: { detail: CaseDetail }) {
     <Section title="審核結果">
       <dl className="space-y-3">
         <Field label="改寫後的問題">{detail.question ?? "尚未改寫"}</Field>
-        <Field label="審核者寫的正確答案">{detail.correction ?? "審核者沒有填寫"}</Field>
+        <Field label={detail.simulated_review ? "模擬器填的正確答案" : "審核者寫的正確答案"}>
+          {detail.correction ?? "審核者沒有填寫"}
+        </Field>
         {detail.expected_doc ? (
           <Field label="應該引用的文件">
             <Code>{detail.expected_doc}</Code>
@@ -325,11 +328,15 @@ export function CaseDetailView({
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <FailureTypeBadge type={detail.failure_type} withLabel />
           <StateBadge state={detail.state} />
+          {detail.simulated_review ? <SimulatedReviewBadge /> : null}
           {detail.revision > 1 ? (
             <span className="text-xs text-muted-foreground">第 {detail.revision} 次審核</span>
           ) : null}
         </div>
         <p className="font-mono text-xs break-all text-muted-foreground">{detail.run_id}</p>
+        {detail.simulated_review ? (
+          <p className="text-sm leading-6 text-muted-foreground">{SIMULATED_REVIEW_COPY.detail}</p>
+        ) : null}
       </header>
 
       <NextStepCallout detail={detail} linkHosts={linkHosts} />

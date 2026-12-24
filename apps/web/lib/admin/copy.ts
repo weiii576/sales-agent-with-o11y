@@ -10,6 +10,12 @@ export const FAILURE_TYPE_LABEL: Readonly<Record<FailureType, string>> = {
   E: "超出範圍",
 };
 
+export const SIMULATED_REVIEW_COPY = {
+  label: "模擬審核",
+  detail:
+    "這個案例的審核結果是模擬器依埋錯清單的標準答案寫的，沒有人審過那一輪對話。合併 PR 與核准問答仍然由你決定。",
+} as const;
+
 export const CASE_STATE_LABEL: Readonly<Record<CaseState, string>> = {
   confirmed: "已確認",
   proposed: "已提案",

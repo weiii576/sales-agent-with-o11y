@@ -29,6 +29,30 @@ describe("case table", () => {
     expect(verified.getByText("10 小時")).toBeTruthy();
   });
 
+  it("marks only the cases whose review the simulator wrote", () => {
+    const { cases } = casesSchema.parse(fixture("cases"));
+    render(<CaseTable cases={cases} now={NOW} />);
+
+    const marked = screen
+      .getAllByRole("row")
+      .slice(1)
+      .filter((row) => within(row).queryByText("模擬審核") !== null);
+    expect(marked.map((row) => within(row).getByRole("link").getAttribute("href"))).toEqual(
+      cases
+        .filter((entry) => entry.simulated_review)
+        .map((entry) => `/admin/cases/${entry.run_id}`),
+    );
+    expect(marked).toHaveLength(1);
+  });
+
+  it("refuses a case list that does not say whether each review was simulated", () => {
+    const recorded = fixture("cases") as { cases: Record<string, unknown>[] };
+    const withoutMark = {
+      cases: recorded.cases.map(({ simulated_review: _dropped, ...rest }) => rest),
+    };
+    expect(casesSchema.safeParse(withoutMark).success).toBe(false);
+  });
+
   it.each([
     ["proposed", "A", "等你核准問答"],
     ["proposed", "B", "等你合併 PR"],

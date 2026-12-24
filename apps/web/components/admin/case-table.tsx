@@ -3,7 +3,7 @@ import Link from "next/link";
 import { elapsedBetween, formatTaipeiTime, shortId } from "@/lib/admin/format";
 import type { CaseSummary } from "@/lib/admin/schema";
 
-import { FailureTypeBadge, StateBadge, WaitingFor } from "./badges";
+import { FailureTypeBadge, SimulatedReviewBadge, StateBadge, WaitingFor } from "./badges";
 import { Code, EmptyState, FOCUS_RING } from "./parts";
 
 export function CaseTable({ cases, now }: { cases: CaseSummary[]; now: string }) {
@@ -51,8 +51,9 @@ export function CaseTable({ cases, now }: { cases: CaseSummary[]; now: string })
                 >
                   {entry.question ?? "（問題尚未改寫）"}
                 </Link>
-                <span className="mt-1 block font-mono text-xs text-muted-foreground">
+                <span className="mt-1 flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">
                   {shortId(entry.run_id)}
+                  {entry.simulated_review ? <SimulatedReviewBadge /> : null}
                 </span>
                 <WaitingFor progress={entry} className="mt-1 text-xs sm:hidden" />
                 <span className="mt-1 block text-xs text-muted-foreground md:hidden">

@@ -4,6 +4,7 @@ import {
   ANSWER_STATUS_LABEL,
   CASE_STATE_LABEL,
   FAILURE_TYPE_LABEL,
+  SIMULATED_REVIEW_COPY,
   standingOf,
 } from "@/lib/admin/copy";
 import type { Standing } from "@/lib/admin/copy";
@@ -57,6 +58,14 @@ export function FailureTypeBadge({
 
 export function StateBadge({ state }: { state: CaseState }) {
   return <span className={cn(BADGE, STATE_STYLE[state])}>{CASE_STATE_LABEL[state]}</span>;
+}
+
+export function SimulatedReviewBadge() {
+  return (
+    <span className={cn(BADGE, "border-dashed border-attention/70 text-attention")}>
+      {SIMULATED_REVIEW_COPY.label}
+    </span>
+  );
 }
 
 export function AnswerStatusBadge({ status }: { status: AnswerStatus }) {

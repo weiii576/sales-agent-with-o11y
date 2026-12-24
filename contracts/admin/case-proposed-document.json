@@ -6,6 +6,7 @@
   "question": "請問耳機類商品的保固期限有多長？",
   "next_step": "owner_merges_pull_request",
   "gate_failed": false,
+  "simulated_review": false,
   "revision": 1,
   "correction": "耳機類產品保固 18 個月。",
   "expected_doc": "kb/policies/warranty-earphones.md",
