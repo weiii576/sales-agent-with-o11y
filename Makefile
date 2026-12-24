@@ -1,4 +1,4 @@
-.PHONY: sync up down db-shell migrate seed reindex langsmith-setup loop qa-list qa-approve qa-retire eval-retrieval eval-retrieval-baseline eval-retrieval-all eval-agent eval-agent-baseline eval-judges eval-judges-baseline product-pages api worker web web-install web-lint web-typecheck web-test web-build web-check lint fmt typecheck test check sse-fixtures admin-fixtures admin-env hooks secrets-scan
+.PHONY: sync up down db-shell migrate seed reindex langsmith-setup sim sim-plan loop qa-list qa-approve qa-retire eval-retrieval eval-retrieval-baseline eval-retrieval-all eval-agent eval-agent-baseline eval-judges eval-judges-baseline product-pages api worker web web-install web-lint web-typecheck web-test web-build web-check lint fmt typecheck test check sse-fixtures admin-fixtures admin-env hooks secrets-scan
 
 sync:
 	uv sync --locked
@@ -23,6 +23,17 @@ reindex:
 
 langsmith-setup:
 	uv run python -m sales_core.feedback.review_setup
+
+BASE_URL ?= http://localhost:8000
+TURNS ?= 10
+SEED ?= 1
+SIM = PYTHONPATH=sim:evals uv run python -m sales_sim --base-url $(BASE_URL) --turns $(TURNS) --seed $(SEED) $(if $(ONLY),--only $(ONLY)) $(if $(VERBATIM),--verbatim) $(if $(NO_TRUTH_CHECK),--no-truth-check) $(if $(SIMULATE_REVIEW),--simulate-review)
+
+sim:
+	$(SIM)
+
+sim-plan:
+	$(SIM) --dry-run
 
 loop:
 	GITHUB_TOKEN=$${GITHUB_TOKEN:-$$(gh auth token 2>/dev/null)} APP_VERSION=$$(git rev-parse --short HEAD) uv run python -m sales_core.fixes.cli

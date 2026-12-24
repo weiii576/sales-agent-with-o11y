@@ -20,3 +20,5 @@ out/
 !*.tfvars.example
 
 .DS_Store
+
+sim/output/

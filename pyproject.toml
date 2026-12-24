@@ -41,17 +41,18 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 "packages/core/src/sales_core/fixes/drafting.py" = ["E501"]
 "packages/core/src/sales_core/fixes/proposals.py" = ["E501"]
 "packages/core/src/sales_core/judging/correctness.py" = ["E501"]
+"sim/sales_sim/customer.py" = ["E501"]
 
 [tool.mypy]
 strict = true
 python_version = "3.13"
-files = ["packages/core/src", "apps/api/src", "apps/worker/src", "scripts", "evals"]
+files = ["packages/core/src", "apps/api/src", "apps/worker/src", "scripts", "evals", "sim/sales_sim"]
 
 [[tool.mypy.overrides]]
 module = ["pgvector.*", "opencc.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
-testpaths = ["packages/core/tests", "apps/api/tests", "apps/worker/tests", "tests"]
+testpaths = ["packages/core/tests", "apps/api/tests", "apps/worker/tests", "sim/tests", "tests"]
 addopts = "--import-mode=importlib"
-pythonpath = ["evals"]
+pythonpath = ["evals", "sim"]

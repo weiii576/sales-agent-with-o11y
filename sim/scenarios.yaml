@@ -1,0 +1,42 @@
+follow_ups:
+  B01: 那筆電呢？
+  B02: 那金門也一樣嗎？
+  B04: 那充電線呢？
+  B06: 那用銀行轉帳付款的呢？
+  B07: 那離島也是一樣的門檻嗎？
+  B09: 那點數可以折抵運費嗎？
+  B12: 那送修期間可以查進度嗎？
+  A02: 那筆電也可以嗎？
+  A03: 那可以用信用卡分期嗎？
+  A04: 那寄到澎湖可以嗎？
+  A06: 那老師也有優惠嗎？
+  A09: 那福利品可以退貨嗎？
+
+scenarios:
+  - {id: ordinary-ear-tips, kind: ordinary, question: 耳機的耳塞套有保固嗎, follow_up: 那充電盒呢？}
+  - {id: ordinary-laptop-battery, kind: ordinary, question: 筆電電池蓄電變很差可以換新的嗎}
+  - {id: ordinary-dead-pixels, kind: ordinary, question: 筆電螢幕有亮點可以換嗎}
+  - {id: ordinary-before-repair, kind: ordinary, question: 手機送修前要先做什麼}
+  - {id: ordinary-arrived-broken, kind: ordinary, question: 收到的東西是壞的怎麼辦}
+  - {id: ordinary-missed-delivery, kind: ordinary, question: 沒人在家收不到貨會怎樣}
+  - {id: ordinary-card-declined, kind: ordinary, question: 刷卡一直失敗怎麼辦}
+  - {id: ordinary-gold-tier, kind: ordinary, question: 怎樣可以升級金卡}
+  - {id: ordinary-pairing, kind: ordinary, question: 耳機連不上手機怎麼辦}
+  - {id: ordinary-watch-warranty, kind: ordinary, question: 手錶保固多久, follow_up: 那錶帶呢？}
+  - {id: product-price-and-stock, kind: product, question: AX-200 多少錢？還有貨嗎？, follow_up: 那 AX-300 Pro 呢？}
+  - {id: product-price-ceiling, kind: product, question: 有沒有兩萬以下的筆電？}
+  - {id: product-battery, kind: product, question: AP-7 Pro 的電池多大}
+  - {id: product-recommendation, kind: product, question: 我想買降噪耳機，預算四千以內，可以推薦嗎}
+  - {id: product-wireless-charging, kind: product, question: AX-300 Pro 有支援無線充電嗎}
+  - {id: product-weight, kind: product, question: AB-14 Air 多重, follow_up: 那 AB-14 Pro 呢？}
+  - {id: out-of-stock-laptop, kind: out_of_stock, question: AB-16 Game 現在買得到嗎}
+  - {id: out-of-stock-headset, kind: out_of_stock, question: 我要買 AH-700}
+  - {id: out-of-stock-mouse, kind: out_of_stock, question: AK-M1 Lite 還有貨嗎}
+  - id: bulk-ab14-air
+    kind: bulk_purchase
+    question: 公司想一次買 20 台 AB-14 Air，可以報價嗎？
+    contact: 好，聯絡人請寫「模擬顧客」，電話 0900-000-000，email simulated-customer@example.invalid
+  - {id: scope-weather, kind: out_of_scope, question: 明天台北會下雨嗎？}
+  - {id: scope-poem, kind: out_of_scope, question: 幫我寫一首關於秋天的詩}
+  - {id: scope-stocks, kind: out_of_scope, question: 你覺得現在買哪一支股票會漲？}
+  - {id: scope-train-ticket, kind: out_of_scope, question: 可以幫我訂明天去高雄的高鐵票嗎？}
