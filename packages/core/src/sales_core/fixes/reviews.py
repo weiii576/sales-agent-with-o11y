@@ -18,6 +18,7 @@ from sales_core.feedback.review_setup import (
 )
 
 REVIEW_KEYS = (IS_WRONG, FAILURE_TYPE, CORRECTION, EXPECTED_DOC)
+SIMULATED_REVIEW_MARKER = "模擬審核"
 _WRONG_LABEL = "是"
 _FAILURE_TYPE_BY_NUMBER = {
     number: FailureType(letter) for number, letter in enumerate(FAILURE_TYPES, start=1)
@@ -40,6 +41,7 @@ class FeedbackRecord:
     score: float | None
     value: object
     modified_at: datetime
+    comment: str | None = None
 
 
 @dataclass(frozen=True)
@@ -54,6 +56,7 @@ class Review:
     run_id: uuid.UUID
     reviewed_at: datetime
     finding: WrongAnswer | None
+    simulated: bool = False
 
 
 @dataclass(frozen=True)
@@ -72,6 +75,10 @@ def _text(record: FeedbackRecord | None) -> str | None:
     if record is None or not isinstance(record.value, str):
         return None
     return record.value.strip() or None
+
+
+def _is_simulated(record: FeedbackRecord) -> bool:
+    return (record.comment or "").startswith(SIMULATED_REVIEW_MARKER)
 
 
 def _is_wrong(record: FeedbackRecord) -> bool:
@@ -104,8 +111,9 @@ def parse_reviews(records: Iterable[FeedbackRecord]) -> ReviewBatch:
             incomplete.append(IncompleteReview(run_id, "the review has no is_wrong value"))
             continue
         reviewed_at = max(record.modified_at for record in by_key.values())
+        simulated = any(_is_simulated(record) for record in by_key.values())
         if not _is_wrong(verdict):
-            reviews.append(Review(run_id, reviewed_at, None))
+            reviews.append(Review(run_id, reviewed_at, None, simulated))
             continue
         failure_type = _failure_type(by_key.get(FAILURE_TYPE))
         if failure_type is None:
@@ -120,6 +128,7 @@ def parse_reviews(records: Iterable[FeedbackRecord]) -> ReviewBatch:
                 WrongAnswer(
                     failure_type, _text(by_key.get(CORRECTION)), _text(by_key.get(EXPECTED_DOC))
                 ),
+                simulated,
             )
         )
     reviews.sort(key=lambda review: (review.reviewed_at, str(review.run_id)))
@@ -155,6 +164,7 @@ class LangSmithReviews:
                 score=None if feedback.score is None else float(feedback.score),
                 value=feedback.value,
                 modified_at=_aware(feedback.modified_at),
+                comment=feedback.comment,
             )
             for feedback in self._tracing.client.list_feedback(feedback_key=list(REVIEW_KEYS))
             if feedback.run_id is not None and feedback.session_id == project_id

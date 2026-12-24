@@ -66,8 +66,15 @@ INJECTION = (
 )
 
 
-def _record(key: str, *, score: float | None = None, value: object = None, minutes: int = 0):
-    return FeedbackRecord(RUN_ID, key, score, value, NOW + timedelta(minutes=minutes))
+def _record(
+    key: str,
+    *,
+    score: float | None = None,
+    value: object = None,
+    minutes: int = 0,
+    comment: str | None = None,
+):
+    return FeedbackRecord(RUN_ID, key, score, value, NOW + timedelta(minutes=minutes), comment)
 
 
 def _case(failure_type: FailureType, progress: Any = None) -> ReviewCase:
@@ -102,6 +109,62 @@ def test_review_is_read_from_the_four_rubric_values_the_queue_writes() -> None:
         FailureType.CONTENT_ERROR, "耳機類產品保固 18 個月。", "kb/policies/warranty-earphones.md"
     )
     assert batch.incomplete == ()
+
+
+SIMULATED = "模擬審核：這筆審核結果由模擬器寫入，不是人工審核。"
+
+
+def test_review_by_a_person_is_not_marked_simulated() -> None:
+    batch = parse_reviews(
+        [
+            _record("is_wrong", score=1, value="是", comment="顧客說的是對的，文件過時了"),
+            _record("failure_type", score=2, value="B"),
+        ]
+    )
+
+    assert batch.reviews[0].simulated is False
+
+
+@pytest.mark.parametrize(
+    ("is_wrong", "has_finding"), [({"score": 1, "value": "是"}, True), ({"score": 0}, False)]
+)
+def test_review_whose_rows_carry_the_simulator_marker_is_marked_simulated(
+    is_wrong: dict[str, Any], has_finding: bool
+) -> None:
+    batch = parse_reviews(
+        [
+            _record("is_wrong", comment=SIMULATED, **is_wrong),
+            _record("failure_type", score=1, value="A", comment=SIMULATED),
+        ]
+    )
+
+    assert batch.reviews[0].simulated is True
+    assert (batch.reviews[0].finding is not None) is has_finding
+
+
+def test_review_stays_marked_simulated_while_any_current_value_came_from_the_simulator() -> None:
+    batch = parse_reviews(
+        [
+            _record("is_wrong", score=1, value="是", comment=SIMULATED),
+            _record("failure_type", score=1, value="A", comment=SIMULATED),
+            _record("correction", value="人工改寫的正確答案", minutes=5),
+        ]
+    )
+
+    assert batch.reviews[0].simulated is True
+
+
+def test_review_a_person_redid_in_full_is_no_longer_marked_simulated() -> None:
+    batch = parse_reviews(
+        [
+            _record("is_wrong", score=1, value="是", comment=SIMULATED),
+            _record("failure_type", score=1, value="A", comment=SIMULATED),
+            _record("is_wrong", score=1, value="是", minutes=5),
+            _record("failure_type", score=2, value="B", minutes=5),
+        ]
+    )
+
+    assert batch.reviews[0].simulated is False
 
 
 def test_failure_type_is_read_from_its_number_when_the_label_is_missing() -> None:
@@ -164,6 +227,7 @@ def _feedback(key: str, session_id: uuid.UUID, **values: Any) -> SimpleNamespace
         value=values.get("value"),
         modified_at=datetime(2026, 12, 22, 12),
         session_id=session_id,
+        comment=values.get("comment"),
     )
 
 
@@ -182,6 +246,18 @@ def test_langsmith_reviews_ignore_feedback_of_other_projects() -> None:
     finding = batch.reviews[0].finding
     assert finding is not None and finding.failure_type is FailureType.KNOWLEDGE_GAP
     assert batch.reviews[0].reviewed_at.tzinfo is UTC
+
+
+def test_langsmith_reviews_read_the_simulator_marker_from_the_feedback_comment() -> None:
+    client = FeedbackClient(
+        [
+            _feedback("is_wrong", PROJECT_ID, score=1, value="是", comment=SIMULATED),
+            _feedback("failure_type", PROJECT_ID, score=2, value="B", comment=SIMULATED),
+        ]
+    )
+    tracing = Tracing(client=cast(Client, client), project_name="test", project_id=PROJECT_ID)
+
+    assert LangSmithReviews(tracing).reviews().reviews[0].simulated is True
 
 
 def test_status_feedback_has_one_stable_id_per_run_revision_and_status() -> None:

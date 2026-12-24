@@ -149,6 +149,7 @@ class ReviewCase:
     cited_doc_ids: tuple[str, ...]
     question: str | None
     progress: Progress
+    simulated_review: bool = False
 
     @property
     def state(self) -> CaseState:

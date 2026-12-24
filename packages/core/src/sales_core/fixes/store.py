@@ -96,6 +96,7 @@ def _case(row: Row[Any]) -> ReviewCase:
         cited_doc_ids=tuple(row.cited_doc_ids),
         question=row.question,
         progress=_progress(row),
+        simulated_review=row.simulated_review,
     )
 
 
@@ -198,36 +199,34 @@ class ReviewCaseStore:
 
     def open(
         self,
-        run_id: uuid.UUID,
-        reviewed_at: datetime,
+        review: Review,
         finding: WrongAnswer,
         *,
         trace_url: str,
         cited_doc_ids: Sequence[str],
     ) -> None:
         statement = insert(ReviewCaseRow).values(
-            run_id=run_id,
+            run_id=review.run_id,
             failure_type=finding.failure_type,
             correction=finding.correction,
             expected_doc=finding.expected_doc,
             trace_url=trace_url,
             cited_doc_ids=list(cited_doc_ids),
-            flagged_at=self.flagged_at(run_id),
-            reviewed_at=reviewed_at,
+            flagged_at=self.flagged_at(review.run_id),
+            reviewed_at=review.reviewed_at,
+            simulated_review=review.simulated,
         )
         with self._engine.begin() as connection:
             connection.execute(statement.on_conflict_do_nothing())
 
-    def reopen_if_reviewed_again(
-        self, run_id: uuid.UUID, reviewed_at: datetime, finding: WrongAnswer
-    ) -> bool:
+    def reopen_if_reviewed_again(self, review: Review, finding: WrongAnswer) -> bool:
         statement = (
             update(ReviewCaseRow)
             .where(
-                ReviewCaseRow.run_id == run_id,
+                ReviewCaseRow.run_id == review.run_id,
                 ReviewCaseRow.state == CaseState.RETURNED,
-                ReviewCaseRow.reviewed_at < reviewed_at,
-                ReviewCaseRow.returned_at < reviewed_at,
+                ReviewCaseRow.reviewed_at < review.reviewed_at,
+                ReviewCaseRow.returned_at < review.reviewed_at,
             )
             .values(
                 state=CaseState.CONFIRMED,
@@ -235,7 +234,8 @@ class ReviewCaseStore:
                 failure_type=finding.failure_type,
                 correction=finding.correction,
                 expected_doc=finding.expected_doc,
-                reviewed_at=reviewed_at,
+                reviewed_at=review.reviewed_at,
+                simulated_review=review.simulated,
                 confirmed_at=func.now(),
                 document_edit=null(),
                 qa_entry_id=None,

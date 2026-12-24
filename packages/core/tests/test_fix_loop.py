@@ -177,6 +177,7 @@ class Bench:
         expected_doc: str | None = None,
         with_turn: bool = True,
         reviewed_at: datetime | None = None,
+        simulated: bool = False,
     ) -> uuid.UUID:
         run_id = uuid.uuid4()
         record = TurnRecord(
@@ -196,7 +197,7 @@ class Bench:
                     )
                 )
             connection.execute(insert(ReviewRequest).values(run_id=run_id))
-        self.add_review(run_id, failure_type, correction, expected_doc, reviewed_at)
+        self.add_review(run_id, failure_type, correction, expected_doc, reviewed_at, simulated)
         return run_id
 
     def add_review(
@@ -206,11 +207,13 @@ class Bench:
         correction: str | None,
         expected_doc: str | None = None,
         reviewed_at: datetime | None = None,
+        simulated: bool = False,
     ) -> None:
         review = Review(
             run_id,
             reviewed_at or datetime.now(UTC),
             WrongAnswer(failure_type, correction, expected_doc),
+            simulated,
         )
         kept = tuple(held for held in self.reviews.batch.reviews if held.run_id != run_id)
         self.reviews.batch = ReviewBatch((*kept, review), ())
@@ -728,6 +731,47 @@ def test_returned_case_reopens_when_the_reviewer_reviews_it_again(bench: Bench) 
     assert (case.state, case.revision) == (CaseState.PROPOSED, 2)
     assert report.reopened == [run_id]
     assert list(bench.forge.pull_requests) == [f"kb-fix/{run_id}-r2"]
+
+
+def test_case_from_a_simulated_review_says_so_in_the_database_and_on_github(
+    bench: Bench,
+) -> None:
+    simulated = bench.review(FailureType.CONTENT_ERROR, WARRANTY_TRUTH, simulated=True)
+    by_a_person = bench.review(FailureType.GENERATION_ERROR, WARRANTY_TRUTH)
+
+    bench.loop().run()
+
+    marked = {case.run_id: case.simulated_review for case in bench.store.cases()}
+    assert marked == {simulated: True, by_a_person: False}
+    pull_request = bench.forge.pull_requests[_fix_branch(simulated)]
+    assert "simulated review" in pull_request.body
+    assert "no person reviewed" in pull_request.body
+    assert CUSTOMER_WARRANTY not in pull_request.body
+    (issue,) = bench.forge.issues
+    assert "A reviewer confirmed" in issue.body
+    assert "simulated" not in issue.body
+    (regression,) = [
+        opened
+        for branch, opened in bench.forge.pull_requests.items()
+        if branch.startswith("regression-examples/")
+    ]
+    assert f"| `R-{by_a_person}` | D | person |" in regression.body
+
+
+def test_simulated_case_a_person_reviews_again_loses_the_simulated_mark(bench: Bench) -> None:
+    earlier = datetime.now(UTC) - timedelta(hours=1)
+    run_id = bench.review(FailureType.CONTENT_ERROR, None, reviewed_at=earlier, simulated=True)
+    bench.loop().run()
+    returned = bench.store.get(run_id)
+    assert returned is not None and returned.simulated_review is True
+    assert returned.state is CaseState.RETURNED
+
+    bench.add_review(run_id, FailureType.CONTENT_ERROR, WARRANTY_TRUTH)
+    bench.loop().run()
+
+    reopened = bench.store.get(run_id)
+    assert reopened is not None
+    assert (reopened.state, reopened.simulated_review) == (CaseState.PROPOSED, False)
 
 
 def test_review_that_found_nothing_wrong_clears_the_backlog_without_a_case(bench: Bench) -> None:
