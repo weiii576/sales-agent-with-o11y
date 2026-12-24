@@ -2,7 +2,7 @@ import enum
 import uuid
 
 from sqlalchemy import Engine, func, or_, select, update
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.dialects.postgresql import distinct_on, insert
 
 from sales_core.db.models import ReviewRequest, ReviewRow, ReviewSource
 from sales_core.feedback.turns import reviewed_turn
@@ -98,7 +98,7 @@ class ReviewLog:
         with self._engine.connect() as connection:
             rows = connection.execute(
                 select(ReviewRow)
-                .distinct(ReviewRow.run_id)
+                .ext(distinct_on(ReviewRow.run_id))
                 .order_by(ReviewRow.run_id, *LATEST_FIRST)
             ).all()
         return sorted(
@@ -117,7 +117,7 @@ class ReviewLog:
         newest = (
             select(ReviewRow.id)
             .where(ReviewRow.source == ReviewSource.ADMIN)
-            .distinct(ReviewRow.run_id)
+            .ext(distinct_on(ReviewRow.run_id))
             .order_by(ReviewRow.run_id, *LATEST_FIRST)
         )
         with self._engine.connect() as connection:
