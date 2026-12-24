@@ -150,7 +150,7 @@ RUN_TASK = AWS_REGION=$(AWS_REGION) infra/run-task.sh
 BUILD_CACHE ?=
 comma := ,
 LAYER_CACHE = $(if $(filter gha,$(BUILD_CACHE)),--load --cache-from type=gha$(comma)scope=$(1) --cache-to type=gha$(comma)mode=max$(comma)scope=$(1))
-DOCKER_BUILD = docker build --platform linux/arm64 --provenance=false --build-arg APP_VERSION=$(GIT_SHA)
+DOCKER_BUILD = docker buildx build --platform linux/arm64 --provenance=false --build-arg APP_VERSION=$(GIT_SHA)
 
 images:
 	$(DOCKER_BUILD) $(call LAYER_CACHE,api) --target api -t sales-agent/api:$(GIT_SHA) .
