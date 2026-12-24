@@ -1,0 +1,90 @@
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-1
+
+jobs:
+  environment:
+    name: is the environment up
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      state: ${{ steps.state.outputs.state }}
+    steps:
+      - name: Say that deployment is not set up
+        if: vars.AWS_DEPLOY_ROLE_ARN == ''
+        run: echo "**Deployment is not set up.** The repository variable AWS_DEPLOY_ROLE_ARN is empty, so nothing was built or deployed. infra/README.md says how to set it." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: vars.AWS_DEPLOY_ROLE_ARN != ''
+        with:
+          persist-credentials: false
+      - id: aws
+        if: vars.AWS_DEPLOY_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 900
+          mask-aws-account-id: true
+      - id: state
+        if: vars.AWS_DEPLOY_ROLE_ARN != ''
+        run: make aws-environment
+        env:
+          AWS_ACCOUNT_ID: ${{ steps.aws.outputs.aws-account-id }}
+
+  deploy:
+    name: build, migrate, roll, index, check
+    needs: environment
+    if: needs.environment.outputs.state == 'up'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      BUILD_CACHE: gha
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: aws
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 3600
+          mask-aws-account-id: true
+      - run: echo "AWS_ACCOUNT_ID=$ACCOUNT" >> "$GITHUB_ENV"
+        env:
+          ACCOUNT: ${{ steps.aws.outputs.aws-account-id }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5
+      - name: Build the three images and push them with the commit tag and the live tag
+        run: make aws-push
+      - name: Stop unless the environment is still up
+        run: make aws-environment REQUIRE=up
+      - name: Run database migrations with the new image
+        run: make aws-migrate
+      - name: Roll the three services to the new image and wait for the outcome
+        run: make aws-redeploy
+      - name: Confirm every service runs the image of this commit
+        run: make aws-live-is-this-commit
+      - name: Bring the index in line with the knowledge base and approved answers
+        run: make aws-reindex
+      - name: Call the site the way a visitor does
+        run: make aws-smoke

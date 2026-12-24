@@ -128,14 +128,14 @@ hooks:
 secrets-scan:
 	uv run pre-commit run gitleaks --all-files
 
-.PHONY: images images-env-check docker-lint infra-check infra-security aws-guard aws-bootstrap-create aws-bootstrap-migrate-state aws-bootstrap-init aws-bootstrap-plan aws-bootstrap-apply aws-secrets-status aws-secret-set aws-push aws-app-init aws-app-test aws-app-plan aws-app-apply aws-app-destroy aws-migrate aws-seed aws-reindex aws-loop aws-langsmith-setup aws-db-dump aws-db-restore aws-db-restore-if-dumped aws-redeploy aws-wait aws-smoke aws-logs aws-up aws-down
+.PHONY: images images-env-check docker-lint infra-check infra-security infra-scripts-check deploy-tools aws-guard aws-bootstrap-create aws-bootstrap-migrate-state aws-bootstrap-init aws-bootstrap-plan aws-bootstrap-apply aws-secrets-status aws-secret-set aws-push aws-app-init aws-app-test aws-app-plan aws-app-apply aws-app-destroy aws-migrate aws-seed aws-reindex aws-loop aws-langsmith-setup aws-db-dump aws-db-restore aws-db-restore-if-dumped aws-environment aws-redeploy aws-wait aws-live aws-live-is-this-commit aws-smoke aws-logs aws-deploy aws-up aws-down
 
 AWS_REGION ?= us-east-1
 IMAGE_TAG ?= live
 SERVICES ?= 1
 PROCESS ?= api
 GIT_SHA = $(shell git rev-parse --short HEAD)
-AWS_ACCOUNT_ID = $(shell sed -n 's/^aws_account_id *= *"\(.*\)"/\1/p' infra/terraform.tfvars 2>/dev/null)
+AWS_ACCOUNT_ID ?= $(shell sed -n 's/^aws_account_id *= *"\(.*\)"/\1/p' infra/terraform.tfvars 2>/dev/null)
 STATE_BUCKET = sales-agent-tfstate-$(AWS_ACCOUNT_ID)
 REGISTRY = $(AWS_ACCOUNT_ID).dkr.ecr.$(AWS_REGION).amazonaws.com
 TF_BOOTSTRAP = terraform -chdir=infra/bootstrap
@@ -143,34 +143,54 @@ TF_APP = terraform -chdir=infra/app
 TF_VARS = -var-file=../terraform.tfvars -var region=$(AWS_REGION)
 TF_BACKEND = -backend-config=bucket=$(STATE_BUCKET) -backend-config=region=$(AWS_REGION)
 APP_OUTPUT = $(TF_APP) output -raw
+DEPLOY_NAMES = infra/deploy-names.json
+CLUSTER = $(shell jq -r .cluster $(DEPLOY_NAMES))
+SITE_URL = $(shell jq -r .url $(DEPLOY_NAMES))
 RUN_TASK = AWS_REGION=$(AWS_REGION) infra/run-task.sh
+BUILD_CACHE ?=
+comma := ,
+LAYER_CACHE = $(if $(filter gha,$(BUILD_CACHE)),--load --cache-from type=gha$(comma)scope=$(1) --cache-to type=gha$(comma)mode=max$(comma)scope=$(1))
 DOCKER_BUILD = docker build --platform linux/arm64 --provenance=false --build-arg APP_VERSION=$(GIT_SHA)
 
 images:
-	$(DOCKER_BUILD) --target api -t sales-agent/api:$(GIT_SHA) .
-	$(DOCKER_BUILD) --target worker -t sales-agent/worker:$(GIT_SHA) .
-	$(DOCKER_BUILD) -f apps/web/Dockerfile -t sales-agent/web:$(GIT_SHA) .
+	$(DOCKER_BUILD) $(call LAYER_CACHE,api) --target api -t sales-agent/api:$(GIT_SHA) .
+	$(DOCKER_BUILD) $(call LAYER_CACHE,worker) --target worker -t sales-agent/worker:$(GIT_SHA) .
+	$(DOCKER_BUILD) $(call LAYER_CACHE,web) -f apps/web/Dockerfile -t sales-agent/web:$(GIT_SHA) .
 
 images-env-check:
 	infra/check-image-env.sh sales-agent/api:$(GIT_SHA) sales-agent/worker:$(GIT_SHA) sales-agent/web:$(GIT_SHA)
 
 infra-check:
 	terraform fmt -check -recursive infra
+	terraform -chdir=infra/modules/naming init -backend=false -input=false
+	terraform -chdir=infra/modules/naming test
 	$(TF_BOOTSTRAP) init -backend=false -input=false
 	$(TF_BOOTSTRAP) validate
+	$(TF_BOOTSTRAP) test
 	$(TF_APP) init -backend=false -input=false
 	$(TF_APP) validate
 
 infra-security:
 	uvx checkov@3.4.15 --directory infra --config-file infra/.checkov.yaml
 
+infra-scripts-check:
+	uvx --from shellcheck-py==0.12.0.1 shellcheck infra/*.sh infra/tests/*.sh infra/tests/fake-aws/aws
+	uvx --from actionlint-py==1.7.12.24 actionlint
+	infra/tests/scripts-test.sh
+
+deploy-tools:
+	aws --version
+	jq --version
+	curl --version | head -1
+	docker buildx version
+
 docker-lint:
 	docker run --rm -i hadolint/hadolint:v2.14.0 < Dockerfile
 	docker run --rm -i hadolint/hadolint:v2.14.0 < apps/web/Dockerfile
 
 aws-guard:
-	@test -n "$$AWS_PROFILE" || { echo "set AWS_PROFILE to the profile of the personal account"; exit 1; }
-	@test -n "$(AWS_ACCOUNT_ID)" || { echo "copy infra/terraform.tfvars.example to infra/terraform.tfvars and set aws_account_id"; exit 1; }
+	@test -n "$$AWS_PROFILE$$GITHUB_ACTIONS" || { echo "set AWS_PROFILE to the profile of the personal account"; exit 1; }
+	@test -n "$(AWS_ACCOUNT_ID)" || { echo "copy infra/terraform.tfvars.example to infra/terraform.tfvars and set aws_account_id, or set AWS_ACCOUNT_ID"; exit 1; }
 	@test "$$(aws sts get-caller-identity --query Account --output text)" = "$(AWS_ACCOUNT_ID)" || { echo "AWS_PROFILE is not the account in infra/terraform.tfvars"; exit 1; }
 
 aws-bootstrap-create: aws-guard
@@ -219,53 +239,66 @@ aws-app-destroy: aws-app-init
 	$(TF_APP) destroy $(TF_VARS)
 
 aws-migrate: aws-guard
-	$(RUN_TASK) ops_task_definition alembic upgrade head
+	$(RUN_TASK) ops alembic upgrade head
 
 aws-seed: aws-guard
-	$(RUN_TASK) ops_task_definition python -m sales_core.seed seeds/products.yaml
+	$(RUN_TASK) ops python -m sales_core.seed seeds/products.yaml
 
 aws-reindex: aws-guard
-	$(RUN_TASK) ops_task_definition python -m sales_core.index.cli $(if $(DOC),--doc $(DOC))
+	$(RUN_TASK) ops python -m sales_core.index.cli $(if $(DOC),--doc $(DOC))
 
 aws-loop: aws-guard
-	$(RUN_TASK) ops_task_definition python -m sales_core.fixes.cli
+	$(RUN_TASK) ops python -m sales_core.fixes.cli
 
 aws-langsmith-setup: aws-guard
-	$(RUN_TASK) ops_task_definition python -m sales_core.feedback.review_setup
+	$(RUN_TASK) ops python -m sales_core.feedback.review_setup
 
 aws-db-dump: aws-guard
-	$(RUN_TASK) db_dump_task_definition
+	$(RUN_TASK) db-dump
 	aws s3api head-object --region $(AWS_REGION) --bucket $$($(APP_OUTPUT) dump_bucket) --key $$($(APP_OUTPUT) dump_key) --query '{bytes:ContentLength,written:LastModified}' --output table
 
 aws-db-restore: aws-guard
-	$(RUN_TASK) db_restore_task_definition
+	$(RUN_TASK) db-restore
+
+aws-environment: aws-guard
+	@AWS_REGION=$(AWS_REGION) infra/deploy-state.sh $(REQUIRE)
 
 aws-redeploy: aws-guard
-	for service in web api worker; do aws ecs update-service --region $(AWS_REGION) --cluster $$($(APP_OUTPUT) cluster) --service $$service --force-new-deployment --query service.serviceName --output text || exit 1; done
-	$(MAKE) aws-wait
+	AWS_REGION=$(AWS_REGION) infra/roll-services.sh
 
 aws-wait: aws-guard
-	aws ecs wait services-stable --region $(AWS_REGION) --cluster $$($(APP_OUTPUT) cluster) --services web api worker
+	aws ecs wait services-stable --region $(AWS_REGION) --cluster $(CLUSTER) --services web api worker
+
+aws-live: aws-guard
+	@AWS_REGION=$(AWS_REGION) infra/live-version.sh
+
+aws-live-is-this-commit: aws-guard
+	@AWS_REGION=$(AWS_REGION) infra/live-version.sh $(GIT_SHA)
 
 aws-smoke:
-	curl -fsS -o /dev/null -w 'chat page: %{http_code}\n' $$($(APP_OUTPUT) url)/
-	curl -sS -o /dev/null -w 'plain HTTP: %{http_code}, 301 expected\n' http://$$($(APP_OUTPUT) url | sed 's|^https://||')/
-	curl -sS -o /dev/null -w 'health route from the internet: %{http_code}, 404 expected\n' $$($(APP_OUTPUT) url)/healthz
-	curl -sS -o /dev/null -w 'admin API from the internet: %{http_code}, 404 expected\n' $$($(APP_OUTPUT) url)/internal/admin/overview
-	curl -sS -o /dev/null -w 'admin console without a session: %{http_code}, 307 expected\n' $$($(APP_OUTPUT) url)/admin
-	curl -fsSN -X POST -H 'Content-Type: application/json' -d '{"message":"耳機保固多久？"}' $$($(APP_OUTPUT) url)/api/chat
+	infra/smoke.sh $(SITE_URL)
 
 aws-logs: aws-guard
 	aws logs tail --region $(AWS_REGION) "$$($(TF_BOOTSTRAP) output -json log_groups | jq -r '.["$(PROCESS)"]')" --since 30m --follow
 
 aws-db-restore-if-dumped: aws-guard
-	@if [ "$$(aws s3api list-objects-v2 --region $(AWS_REGION) --bucket $$($(APP_OUTPUT) dump_bucket) --prefix $$($(APP_OUTPUT) dump_key) --query 'length(Contents || `[]`)' --output text)" = "0" ]; then echo "no database dump in the bucket, the database starts empty"; else $(RUN_TASK) db_restore_task_definition; fi
+	@if [ "$$(aws s3api list-objects-v2 --region $(AWS_REGION) --bucket $$($(APP_OUTPUT) dump_bucket) --prefix $$($(APP_OUTPUT) dump_key) --query 'length(Contents || `[]`)' --output text)" = "0" ]; then echo "no database dump in the bucket, the database starts empty"; else $(RUN_TASK) db-restore; fi
+
+aws-deploy: aws-guard
+	$(MAKE) aws-environment REQUIRE=up
+	$(MAKE) aws-push
+	$(MAKE) aws-environment REQUIRE=up
+	$(MAKE) aws-migrate
+	$(MAKE) aws-redeploy
+	$(MAKE) aws-live-is-this-commit
+	$(MAKE) aws-reindex
+	$(MAKE) aws-smoke
 
 aws-up: aws-guard
 	$(MAKE) aws-app-apply SERVICES=0
 	$(MAKE) aws-db-restore-if-dumped aws-migrate aws-seed aws-reindex
 	$(MAKE) aws-app-apply SERVICES=1
-	$(MAKE) aws-wait aws-smoke
+	$(MAKE) aws-wait aws-smoke aws-live
 
 aws-down: aws-guard
 	$(MAKE) aws-db-dump

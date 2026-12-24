@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+call="$1-$2"
+echo "$*" >> "$FAKE_AWS_CALLS"
+
+if [ "$call" = ecs-wait ]; then
+  exit 0
+fi
+
+count_file="$FAKE_AWS_COUNTS/$call"
+count=$(($(cat "$count_file" 2>/dev/null || echo 0) + 1))
+echo "$count" > "$count_file"
+
+response="$FAKE_AWS_RESPONSES/$call.$count.json"
+if [ ! -f "$response" ]; then
+  response="$FAKE_AWS_RESPONSES/$call.json"
+fi
+if [ ! -f "$response" ]; then
+  echo "fake aws has no response for $call in $FAKE_AWS_RESPONSES" >&2
+  exit 254
+fi
+cat "$response"
