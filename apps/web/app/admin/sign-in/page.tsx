@@ -50,7 +50,7 @@ async function SignInOptions({
         <p>允許名單的設定有錯，所以現在沒有人可以登入後台。</p>
         <p className="font-mono text-xs break-words">{settings.allowlist.problem}</p>
         <p className="text-muted-foreground">
-          修正方式寫在 README 的「後台」一節。改完之後要重新啟動網頁。
+          修正方式寫在 docs/admin.md。改完之後要重新啟動網頁。
         </p>
       </div>
     );
@@ -85,7 +85,7 @@ async function SignInOptions({
         </form>
       ) : (
         <p className="text-sm leading-6 text-muted-foreground">
-          GitHub 登入還沒有設定。設定方式寫在 README 的「後台」一節。
+          GitHub 登入還沒有設定。設定方式寫在 docs/admin.md。
         </p>
       )}
       {settings.developmentLogin ? (
