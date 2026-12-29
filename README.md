@@ -80,6 +80,8 @@ flowchart TD
 
 `make reindex` 印出的一行就是這次的結果。第一次建 index 是 `index_version=1 added=246 removed=0 kept=0`。什麼都沒改再跑一次，`added` 與 `removed` 都是 0，`index_version` 不變。換 embedding 模型時每個編號都會變，等於全部重建。
 
+### 每個階段的細節
+
 | 階段 | 細節 |
 | --- | --- |
 | 偵測與送審 | [`docs/detection.md`](docs/detection.md) |
