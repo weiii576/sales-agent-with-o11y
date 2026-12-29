@@ -8,8 +8,17 @@ from sqlalchemy import Engine, select, update
 
 from sales_core.db.engine import make_engine
 from sales_core.db.models import QaEntry, QaStatus
+from sales_core.deepinfra import make_client
+from sales_core.fixes.approval_check import (
+    ApprovalCheck,
+    ApprovalCheckUnavailableError,
+    DisplacedQuestion,
+    production_approval_check,
+)
 from sales_core.index.embeddings import DeepInfraEmbedder, Embedder
 from sales_core.index.sync import SyncResult, sync_index
+from sales_core.retrieval.rerank import DeepInfraReranker
+from sales_core.retrieval.search import Retriever
 from sales_core.settings import Settings
 
 
@@ -21,12 +30,23 @@ class AnswerIndexSyncError(RuntimeError):
     pass
 
 
+class AnswerWouldRegressError(ValueError):
+    def __init__(self, entry_id: uuid.UUID, displaced: list[DisplacedQuestion]) -> None:
+        self.displaced = displaced
+        listed = ", ".join(question.id for question in displaced)
+        super().__init__(
+            f"answer {entry_id} stays a draft: with it in the index, retrieval gets worse "
+            f"on {len(displaced)} golden questions ({listed})"
+        )
+
+
 @dataclass(frozen=True)
 class AnswerIndex:
     engine: Engine
     embedder: Embedder
     kb_dir: Path
     source_version: str
+    approval_check: ApprovalCheck | None = None
 
     def sync(self, entry_id: uuid.UUID) -> SyncResult:
         return sync_index(
@@ -60,6 +80,19 @@ def _move(
     raise AnswerStateError(f"answer {entry_id} is {status}, it cannot become {values['status']}")
 
 
+def _draft(engine: Engine, entry_id: uuid.UUID) -> QaEntry:
+    with engine.connect() as connection:
+        row = connection.execute(select(QaEntry).where(QaEntry.id == entry_id)).one_or_none()
+    if row is None:
+        raise AnswerStateError(f"there is no answer {entry_id}")
+    entry = QaEntry(**row._mapping)
+    if entry.status is not QaStatus.DRAFT:
+        raise AnswerStateError(
+            f"answer {entry_id} is {entry.status}, it cannot become {QaStatus.APPROVED}"
+        )
+    return entry
+
+
 def _sync_after_move(index: AnswerIndex, entry_id: uuid.UUID, status: QaStatus) -> SyncResult:
     try:
         return index.sync(entry_id)
@@ -73,6 +106,10 @@ def approve_answer(index: AnswerIndex, entry_id: uuid.UUID, approved_by: str) ->
     approver = approved_by.strip()
     if not approver:
         raise AnswerStateError("approved_by is required")
+    if index.approval_check is not None:
+        displaced = index.approval_check.displaced_by(_draft(index.engine, entry_id))
+        if displaced:
+            raise AnswerWouldRegressError(entry_id, displaced)
     _move(
         index.engine,
         entry_id,
@@ -118,11 +155,17 @@ def describe(entry: QaEntry) -> str:
 def _production_index(settings: Settings) -> AnswerIndex:
     if settings.deepinfra_api_key is None:
         raise SystemExit("DEEPINFRA_API_KEY is not set, the answer cannot be indexed")
+    key = settings.deepinfra_api_key.get_secret_value()
+    engine = make_engine(settings)
+    client = make_client(key)
+    embedder = DeepInfraEmbedder(key, settings.embedding_model, client=client)
+    reranker = DeepInfraReranker(key, settings.rerank_model, client=client)
     return AnswerIndex(
-        make_engine(settings),
-        DeepInfraEmbedder(settings.deepinfra_api_key.get_secret_value(), settings.embedding_model),
+        engine,
+        embedder,
         settings.kb_dir,
         settings.app_version,
+        production_approval_check(settings, Retriever(engine, embedder, reranker), reranker),
     )
 
 
@@ -151,6 +194,16 @@ def main() -> None:
         else:
             result = retire_answer(index, arguments.id)
             print(f"retired {arguments.id}")
+    except AnswerWouldRegressError as error:
+        lines = [str(error)]
+        lines.extend(
+            f"  {question.id}  rank {question.rank_before} -> "
+            f"{question.rank_after or 'not in the results'}  {question.question}"
+            for question in error.displaced
+        )
+        raise SystemExit("\n".join(lines)) from error
+    except ApprovalCheckUnavailableError as error:
+        raise SystemExit(f"{error}. Nothing was approved, try again.") from error
     except AnswerStateError as error:
         raise SystemExit(str(error)) from error
     print(f"index_version={result.index_version} added={result.added} removed={result.removed}")

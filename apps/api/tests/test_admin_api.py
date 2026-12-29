@@ -41,9 +41,11 @@ from sales_core.db.models import JudgeVerdict as JudgeVerdictRow
 from sales_core.feedback.langsmith import Tracing
 from sales_core.feedback.turns import TurnLog
 from sales_core.fixes.answers import AnswerIndex
+from sales_core.fixes.approval_check import ApprovalCheck, GoldenQuestion
 from sales_core.fixes.metrics import loop_metrics
 from sales_core.fixes.review_log import ReviewLog
 from sales_core.fixes.store import ReviewCaseStore
+from sales_core.retrieval.rerank import Reranker
 from sales_core.retrieval.search import Retriever
 from sales_core.settings import Settings
 from sales_core.testing import (
@@ -322,7 +324,8 @@ class AdminBench:
     answer_engine: Engine | None = None
     tracing: Tracing | None = None
     jobs: RecordingDetectionJobs = field(default_factory=RecordingDetectionJobs)
-    reranker: ScoresByContent = field(default_factory=lambda: ScoresByContent({}))
+    reranker: Reranker = field(default_factory=lambda: ScoresByContent({}))
+    golden: list[GoldenQuestion] = field(default_factory=list)
 
     @property
     def embedder(self) -> VectorsByText:
@@ -345,7 +348,11 @@ class AdminBench:
             feedback=RecordingFeedbackSink(),
             jobs=self.jobs,
             answers=AnswerIndex(
-                self.answer_engine or self.engine, self.embedder, self.kb_dir, "test"
+                self.answer_engine or self.engine,
+                self.embedder,
+                self.kb_dir,
+                "test",
+                ApprovalCheck(retriever, self.reranker, self.golden) if self.golden else None,
             ),
             retriever=retriever,
             tracing=self.tracing,
@@ -810,6 +817,87 @@ def test_approving_a_draft_records_the_approver_and_puts_the_answer_in_the_index
     assert stored.approved_at is not None
     assert bench.indexed_doc_ids() == {f"qa/{DRAFT_ANSWER}"}
     _matches_fixture("answer-change-approved", _with_fixed_times(body))
+
+
+FREE_SHIPPING = GoldenQuestion("G20", "買多少錢可以免運？", frozenset({"kb/policies/shipping.md"}))
+FREE_SHIPPING_PASSAGE = "# 配送說明\n\n單筆訂單滿新台幣 1,000 元免運費。"
+DRAFT_PASSAGE = (
+    "問：可以貨到付款嗎？\n答：單筆訂單 10,000 元以下可選擇宅配貨到付款，洽 0912-345-678。"
+)
+
+
+def _index_free_shipping(engine: Engine) -> None:
+    with engine.begin() as connection:
+        connection.execute(
+            insert(Chunk).values(
+                chunk_id="shipping-free",
+                doc_id="kb/policies/shipping.md",
+                source_type=SourceType.DOC,
+                ordinal=0,
+                embedded_text=FREE_SHIPPING_PASSAGE,
+                content=FREE_SHIPPING_PASSAGE,
+                embedding=direction(1.0),
+                content_hash="shipping-free",
+                source_version="test",
+            )
+        )
+
+
+def test_approval_is_refused_when_the_draft_would_take_first_place_from_the_right_document(
+    bench: AdminBench,
+) -> None:
+    bench.seed()
+    _index_free_shipping(bench.engine)
+    bench.golden = [FREE_SHIPPING]
+    bench.reranker = ScoresByContent({FREE_SHIPPING_PASSAGE: 0.93, DRAFT_PASSAGE: 0.88})
+    with bench.client() as client:
+        response = client.post(f"{ADMIN_PREFIX}/answers/{DRAFT_ANSWER}/approve", json=APPROVAL)
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == {
+        "code": "answer_would_regress",
+        "questions": [
+            {"id": "G20", "question": "買多少錢可以免運？", "rank_before": 1, "rank_after": 2}
+        ],
+    }
+    assert bench.answer(DRAFT_ANSWER).status is QaStatus.DRAFT
+    assert bench.indexed_doc_ids() == {"kb/policies/shipping.md"}
+    _matches_fixture("answer-approval-refused", response.json())
+
+
+def test_approval_goes_through_when_the_draft_leaves_every_golden_question_alone(
+    bench: AdminBench,
+) -> None:
+    bench.seed()
+    _index_free_shipping(bench.engine)
+    bench.golden = [FREE_SHIPPING]
+    bench.reranker = ScoresByContent({FREE_SHIPPING_PASSAGE: 0.93, DRAFT_PASSAGE: 0.41})
+    with bench.client() as client:
+        response = client.post(f"{ADMIN_PREFIX}/answers/{DRAFT_ANSWER}/approve", json=APPROVAL)
+
+    assert response.status_code == 200
+    assert bench.answer(DRAFT_ANSWER).status is QaStatus.APPROVED
+
+
+class BusyReranker:
+    def score(self, query: str, documents: Sequence[str]) -> list[float]:
+        raise RuntimeError("HTTP 429: model busy")
+
+
+def test_approval_is_refused_without_calling_it_a_regression_when_the_check_cannot_run(
+    bench: AdminBench,
+) -> None:
+    bench.seed()
+    _index_free_shipping(bench.engine)
+    bench.golden = [FREE_SHIPPING]
+    bench.reranker = BusyReranker()
+    with bench.client() as client:
+        response = client.post(f"{ADMIN_PREFIX}/answers/{DRAFT_ANSWER}/approve", json=APPROVAL)
+
+    assert response.status_code == 502
+    assert response.json() == {"detail": "approval_check_unavailable"}
+    assert bench.answer(DRAFT_ANSWER).status is QaStatus.DRAFT
+    assert bench.indexed_doc_ids() == {"kb/policies/shipping.md"}
 
 
 def test_retiring_an_approved_answer_removes_it_from_the_index(bench: AdminBench) -> None:

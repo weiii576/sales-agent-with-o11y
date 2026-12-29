@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 
+import { approvalRefusedSchema } from "./api";
 import { fixture, fixtureNames } from "./fixtures";
 import {
   answerChangeSchema,
@@ -16,6 +17,7 @@ import {
 } from "./schema";
 
 const SCHEMA_OF: Readonly<Record<string, z.ZodType>> = {
+  "answer-approval-refused": approvalRefusedSchema,
   "answer-change-approved": answerChangeSchema,
   "answer-change-retired": answerChangeSchema,
   answers: answersSchema,

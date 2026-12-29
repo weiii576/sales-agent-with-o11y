@@ -37,12 +37,29 @@ export type AdminFailure =
   | "conflict"
   | "unprocessable"
   | "index_sync_failed"
+  | "would_regress"
+  | "check_unavailable"
   | "malformed"
   | "failed";
 
-export type AdminResult<T> =
-  | { ok: true; data: T }
-  | { ok: false; failure: AdminFailure };
+export const displacedQuestionSchema = z.object({
+  id: z.string(),
+  question: z.string(),
+  rank_before: z.number().int().positive(),
+  rank_after: z.number().int().positive().nullable(),
+});
+export type DisplacedQuestion = z.infer<typeof displacedQuestionSchema>;
+
+export const approvalRefusedSchema = z.object({
+  detail: z.object({
+    code: z.literal("answer_would_regress"),
+    questions: z.array(displacedQuestionSchema).min(1),
+  }),
+});
+
+type Failure = { failure: AdminFailure; displaced?: DisplacedQuestion[] };
+
+export type AdminResult<T> = { ok: true; data: T } | ({ ok: false } & Failure);
 
 export type AdminApiConfig = {
   origin: string;
@@ -78,14 +95,24 @@ const FAILURE_BY_STATUS: Readonly<Record<number, AdminFailure>> = {
 
 const errorBodySchema = z.object({ detail: z.string() });
 
-async function failureOf(response: Response): Promise<AdminFailure> {
+const FAILURE_BY_BAD_GATEWAY_DETAIL: Readonly<Record<string, AdminFailure>> = {
+  index_sync_failed: "index_sync_failed",
+  approval_check_unavailable: "check_unavailable",
+};
+
+async function failureOf(response: Response): Promise<Failure> {
   if (response.status === 502) {
     const body = errorBodySchema.safeParse(await response.json().catch(() => null));
-    return body.success && body.data.detail === "index_sync_failed"
-      ? "index_sync_failed"
-      : "failed";
+    const known = body.success ? FAILURE_BY_BAD_GATEWAY_DETAIL[body.data.detail] : undefined;
+    return { failure: known ?? "failed" };
   }
-  return FAILURE_BY_STATUS[response.status] ?? "failed";
+  if (response.status === 409) {
+    const refused = approvalRefusedSchema.safeParse(await response.json().catch(() => null));
+    if (refused.success) {
+      return { failure: "would_regress", displaced: refused.data.detail.questions };
+    }
+  }
+  return { failure: FAILURE_BY_STATUS[response.status] ?? "failed" };
 }
 
 export function createAdminApi(config: AdminApiConfig): AdminApi {
@@ -109,7 +136,7 @@ export function createAdminApi(config: AdminApiConfig): AdminApi {
     } catch {
       return { ok: false, failure: "unreachable" };
     }
-    if (!response.ok) return { ok: false, failure: await failureOf(response) };
+    if (!response.ok) return { ok: false, ...(await failureOf(response)) };
     const parsed = schema.safeParse(await response.json().catch(() => null));
     return parsed.success
       ? { ok: true, data: parsed.data }

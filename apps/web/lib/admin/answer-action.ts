@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import type { Access } from "./access";
-import type { AdminApi, AdminFailure } from "./api";
+import type { AdminApi, AdminFailure, DisplacedQuestion } from "./api";
 import type { IndexSync } from "./schema";
 
 const requestSchema = z.object({
@@ -30,6 +30,7 @@ export type AnswerActionState =
       intent: AnswerIntent | null;
       answerId: string | null;
       failure: AnswerActionFailure;
+      displaced?: DisplacedQuestion[];
     };
 
 export const IDLE_ANSWER_ACTION: AnswerActionState = { status: "idle" };
@@ -66,7 +67,13 @@ export async function performAnswerAction(
       ? await api.approveAnswer(access, request.data.answerId)
       : await api.retireAnswer(access, request.data.answerId);
   if (!result.ok) {
-    return { status: "failed", intent, answerId, failure: result.failure };
+    return {
+      status: "failed",
+      intent,
+      answerId,
+      failure: result.failure,
+      ...(result.displaced ? { displaced: result.displaced } : {}),
+    };
   }
   return {
     status: "done",

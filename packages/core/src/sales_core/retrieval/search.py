@@ -65,6 +65,13 @@ def _order(
     return sorted(chunks, key=lambda chunk: (not is_trusted_answer(chunk), -chunk.score))
 
 
+def rank(chunks: list[RetrievedChunk], config: RetrievalConfig) -> list[RetrievedChunk]:
+    ordered = _order(
+        _best_per_passage(chunks), config.answer_priority_threshold, config.answer_priority_margin
+    )
+    return ordered[: config.result_count]
+
+
 class Retriever:
     def __init__(
         self,
@@ -77,6 +84,10 @@ class Retriever:
         self._embedder = embedder
         self._reranker = reranker
         self._config = config or RetrievalConfig()
+
+    @property
+    def config(self) -> RetrievalConfig:
+        return self._config
 
     def search(
         self, query: str, tenant_id: str | None = None, result_count: int | None = None
@@ -113,13 +124,10 @@ class Retriever:
             candidates = [
                 replace(chunk, score=score) for chunk, score in zip(candidates, scores, strict=True)
             ]
-        ordered = _order(
-            _best_per_passage(candidates),
-            config.answer_priority_threshold,
-            config.answer_priority_margin,
-        )
         return RetrievalResult(
             query=query,
-            chunks=ordered[: result_count or config.result_count],
+            chunks=rank(
+                candidates, replace(config, result_count=result_count or config.result_count)
+            ),
             candidate_doc_ids=list(dict.fromkeys(chunk.doc_id for chunk in candidates)),
         )
