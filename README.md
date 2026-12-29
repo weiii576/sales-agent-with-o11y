@@ -13,7 +13,7 @@
 | 1 到 2 | 顧客問「買來送人的，可以幫忙包裝嗎？」。知識庫沒有這項資料，客服說查不到，顧客按倒讚 |
 | 3 到 4 | 後台的待審核頁出現這輪對話。審核者判定為 A 類知識缺口，寫下正確答案 |
 | 5 到 6 | worker 依審核結果起草問答。人工核准後才寫進 index |
-| 7 到 8 | `make loop` 重問同一題並跑兩個回歸閘門，案例走到已驗證 |
+| 7 到 8 | `make loop` 重問同一題，答對了就把案例標成已驗證，之後才跑兩個回歸閘門 |
 | 9 到 10 | 同一個問題再問一次，客服答得出來，並引用剛核准的問答 |
 
 影片是在本機錄的：Docker Compose 的資料庫從空的開始，模型呼叫是真的，沒有接 LangSmith，也沒有給 GitHub token。後台用開發用登入進去。
@@ -41,15 +41,19 @@ flowchart TD
     pull --> merge["人合併 PR"]
     approve --> index["寫進 index"]
     merge --> index
-    index --> verify["make loop<br/>重問同一題，跑兩個回歸閘門"]
-    verify -- "通過" --> verified["已驗證<br/>下次問就答得出來"]
-    verify -- "沒過" --> review
+    index --> verify["make loop<br/>重問同一題"]
+    verify -- "答對" --> verified["已驗證<br/>下次問就答得出來"]
+    verify -- "答錯" --> review
+    verified --> gates["跑兩個回歸閘門<br/>結果記在案例上"]
+    gates -- "別的題目退步了" --> decide["人決定調整或下架這次修正"]
 
     classDef human stroke-width:3px
-    class review,approve,merge human
+    class review,approve,merge,decide human
 ```
 
-粗框的三步只有人能做：審核、核准問答、合併 PR。其餘由 API、worker 與 `make loop` 完成。
+粗框的步驟只有人能做：審核、核准問答、合併 PR，以及閘門退步時決定怎麼辦。其餘由 API、worker 與 `make loop` 完成。
+
+順序要看清楚：**已驗證在前，回歸閘門在後。** 已驗證只代表「這一題重問之後答對了」。回歸閘門接著檢查這次修正有沒有害別的題目變差，結果記在案例上。閘門沒過不會把案例退回，也不會自動撤掉修正，修正這時已經在 index 裡。後台會把案例列為等人處理。
 
 ### 五種失敗類型
 
