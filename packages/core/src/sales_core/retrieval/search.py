@@ -13,6 +13,7 @@ class RetrievalConfig:
     candidate_count: int = 30
     result_count: int = 5
     answer_priority_threshold: float = 0.8
+    answer_priority_margin: float = 0.1
 
 
 @dataclass(frozen=True)
@@ -48,9 +49,18 @@ def _best_per_passage(chunks: list[RetrievedChunk]) -> list[RetrievedChunk]:
     return list(best.values())
 
 
-def _order(chunks: list[RetrievedChunk], answer_priority_threshold: float) -> list[RetrievedChunk]:
+def _order(
+    chunks: list[RetrievedChunk], answer_priority_threshold: float, answer_priority_margin: float
+) -> list[RetrievedChunk]:
+    best_document_score = max(
+        (chunk.score for chunk in chunks if chunk.source_type is SourceType.DOC), default=0.0
+    )
+    lowest_trusted_score = max(
+        answer_priority_threshold, best_document_score - answer_priority_margin
+    )
+
     def is_trusted_answer(chunk: RetrievedChunk) -> bool:
-        return chunk.source_type is SourceType.QA and chunk.score >= answer_priority_threshold
+        return chunk.source_type is SourceType.QA and chunk.score >= lowest_trusted_score
 
     return sorted(chunks, key=lambda chunk: (not is_trusted_answer(chunk), -chunk.score))
 
@@ -103,7 +113,11 @@ class Retriever:
             candidates = [
                 replace(chunk, score=score) for chunk, score in zip(candidates, scores, strict=True)
             ]
-        ordered = _order(_best_per_passage(candidates), config.answer_priority_threshold)
+        ordered = _order(
+            _best_per_passage(candidates),
+            config.answer_priority_threshold,
+            config.answer_priority_margin,
+        )
         return RetrievalResult(
             query=query,
             chunks=ordered[: result_count or config.result_count],
