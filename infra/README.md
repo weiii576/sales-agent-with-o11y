@@ -69,7 +69,7 @@ make aws-bootstrap-migrate-state
 
 ### 2. 建立正式環境的 GitHub OAuth App
 
-後台用 GitHub 登入。GitHub 的 OAuth App 只能填一個 callback URL，所以本機和正式環境各要一個 App。本機那個的步驟在根目錄 README 的「後台」一節。這裡建正式環境的。
+後台用 GitHub 登入。GitHub 的 OAuth App 只能填一個 callback URL，所以本機和正式環境各要一個 App。本機那個的步驟在 [`docs/admin.md`](../docs/admin.md)。這裡建正式環境的。
 
 1. 到 GitHub 的 Settings → Developer settings → OAuth Apps，按 New OAuth App。
 2. Homepage URL 填 `https://sales.weiii576.com`。
