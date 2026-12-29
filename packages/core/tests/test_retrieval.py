@@ -149,6 +149,52 @@ def test_an_unconfident_reviewed_answer_is_ranked_by_score_alone(clean_index: En
     assert [chunk.source_type for chunk in result.chunks] == [SourceType.DOC, SourceType.QA]
 
 
+def test_a_reviewed_answer_far_behind_the_best_document_is_ranked_by_score_alone(
+    clean_index: Engine,
+) -> None:
+    _add(clean_index, "doc", "AuroraCare 加購期限文件", _direction(1.0))
+    _add(
+        clean_index,
+        "qa",
+        "問：可以加購禮品包裝嗎？\n答：可以。",
+        _direction(1.0),
+        source_type=SourceType.QA,
+    )
+    reranker = ScoresByContent(
+        {"AuroraCare 加購期限文件": 0.999, "問：可以加購禮品包裝嗎？\n答：可以。": 0.849}
+    )
+
+    result = Retriever(clean_index, QueryPointsAt(1.0), reranker).search("還能加購 AuroraCare 嗎")
+
+    assert [chunk.source_type for chunk in result.chunks] == [SourceType.DOC, SourceType.QA]
+
+
+def test_a_confident_reviewed_answer_with_no_document_in_the_results_comes_first(
+    clean_index: Engine,
+) -> None:
+    _add(
+        clean_index,
+        "qa-weak",
+        "問：可以寄到日本嗎？\n答：不行。",
+        _direction(1.0),
+        source_type=SourceType.QA,
+    )
+    _add(
+        clean_index,
+        "qa-strong",
+        "問：可以加購禮品包裝嗎？\n答：可以。",
+        _direction(1.0),
+        source_type=SourceType.QA,
+    )
+    reranker = ScoresByContent(
+        {"問：可以寄到日本嗎？\n答：不行。": 0.2, "問：可以加購禮品包裝嗎？\n答：可以。": 0.9}
+    )
+
+    result = Retriever(clean_index, QueryPointsAt(1.0), reranker).search("可以包裝嗎")
+
+    assert [chunk.chunk_id for chunk in result.chunks] == ["qa-strong", "qa-weak"]
+
+
 def test_question_variants_of_one_answer_appear_once(clean_index: Engine) -> None:
     answer = "問：可以貨到付款嗎？\n答：可以。"
     for index, variant in enumerate(["可以貨到付款嗎？", "能不能貨到付款"]):
