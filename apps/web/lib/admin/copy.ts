@@ -155,6 +155,8 @@ export const LOAD_FAILURE_COPY: Readonly<Record<AdminFailure, string>> = {
   not_found: "找不到這筆資料。",
   conflict: "這筆資料的狀態已經改變，請重新整理。",
   index_sync_failed: "index 同步失敗。",
+  would_regress: "這個變更會讓題庫裡的題目退步，沒有套用。",
+  check_unavailable: "檢查用的模型呼叫失敗，沒有套用任何變更。請稍後再試。",
   malformed: "API 回傳的格式和網頁預期的不同。兩邊的版本可能不一致。",
   failed: "API 發生錯誤，請稍後再試。",
 };
@@ -165,6 +167,10 @@ export const ANSWER_ACTION_FAILURE_COPY: Readonly<Record<AnswerActionFailure, st
   index_sync_failed:
     "問答的狀態已經改了，但 index 同步失敗。執行 make reindex 讓 index 跟上。",
   not_found: "找不到這筆問答。",
+  would_regress:
+    "這筆問答沒有被核准，仍然是草稿。把它放進 index 的話，下面這些題庫題目的檢索結果會變差。改寫問法或答案後再核准，或是不採用。",
+  check_unavailable:
+    "核准前的檢索檢查跑不起來，模型呼叫失敗。這筆問答仍然是草稿，沒有任何變更。請稍後再按一次。",
   signed_out: "登入已失效，請重新登入後再試。",
   forbidden: "這個帳號不在後台的允許名單內。",
   invalid_request: "請求的內容不正確，請重新整理後再試。",

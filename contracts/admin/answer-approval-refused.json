@@ -1,0 +1,13 @@
+{
+  "detail": {
+    "code": "answer_would_regress",
+    "questions": [
+      {
+        "id": "G20",
+        "question": "買多少錢可以免運？",
+        "rank_before": 1,
+        "rank_after": 2
+      }
+    ]
+  }
+}

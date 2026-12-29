@@ -139,6 +139,39 @@ describe("answer board", () => {
     expect(screen.queryByText(/index 同步結果/)).toBeNull();
   });
 
+  it("lists the golden questions a refused approval would have made worse", async () => {
+    board({
+      status: "failed",
+      intent: "approve",
+      answerId: DRAFT_ID,
+      failure: "would_regress",
+      displaced: [
+        { id: "G20", question: "買多少錢可以免運？", rank_before: 1, rank_after: 2 },
+        { id: "G32", question: "還能加購 AuroraCare 嗎？", rank_before: 3, rank_after: null },
+      ],
+    });
+
+    await click(within(card(DRAFT_ID)).getByRole("button", { name: /^核准：/ }));
+
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("沒有被核准，仍然是草稿");
+    const listed = within(alert)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent);
+    expect(listed).toEqual([
+      "G20 買多少錢可以免運？正確文件由第 1 名掉到第 2 名",
+      "G32 還能加購 AuroraCare 嗎？正確文件由第 3 名掉出結果",
+    ]);
+  });
+
+  it("says nothing changed when the check before approval could not run", async () => {
+    board({ status: "failed", intent: "approve", answerId: DRAFT_ID, failure: "check_unavailable" });
+
+    await click(within(card(DRAFT_ID)).getByRole("button", { name: /^核准：/ }));
+
+    expect(screen.getByRole("alert").textContent).toContain("仍然是草稿，沒有任何變更");
+  });
+
   it("explains where answers come from when there are none", () => {
     board({ status: "idle" }, answersSchema.parse(fixture("answers-empty")).answers);
 

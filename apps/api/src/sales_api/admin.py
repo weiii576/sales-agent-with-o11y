@@ -11,10 +11,12 @@ from sales_core.fixes.answers import (
     AnswerIndex,
     AnswerIndexSyncError,
     AnswerStateError,
+    AnswerWouldRegressError,
     approve_answer,
     list_answers,
     retire_answer,
 )
+from sales_core.fixes.approval_check import ApprovalCheckUnavailableError
 from sales_core.fixes.metrics import loop_metrics
 from sales_core.fixes.review_log import ReviewLog, apply_review
 from sales_core.fixes.review_queue import ReviewQueueReader
@@ -64,6 +66,8 @@ PROXY_HEADERS = (
     "via",
 )
 INDEX_SYNC_FAILED = "index_sync_failed"
+APPROVAL_CHECK_UNAVAILABLE = "approval_check_unavailable"
+ANSWER_WOULD_REGRESS = "answer_would_regress"
 KNOWLEDGE_SEARCH_PASSAGES = 12
 
 
@@ -245,6 +249,26 @@ def create_admin_router(settings: Settings) -> APIRouter:
     def approve(answer_id: uuid.UUID, body: ApproveAnswerRequest, index: Index) -> AnswerChangeView:
         try:
             result = approve_answer(index, answer_id, body.approved_by)
+        except AnswerWouldRegressError as error:
+            logger.warning("%s", error)
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                {
+                    "code": ANSWER_WOULD_REGRESS,
+                    "questions": [
+                        {
+                            "id": question.id,
+                            "question": question.question,
+                            "rank_before": question.rank_before,
+                            "rank_after": question.rank_after,
+                        }
+                        for question in error.displaced
+                    ],
+                },
+            ) from error
+        except ApprovalCheckUnavailableError as error:
+            logger.error("%s, caused by %s", error, type(error.__cause__).__name__)
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, APPROVAL_CHECK_UNAVAILABLE) from error
         except AnswerStateError as error:
             raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
         except AnswerIndexSyncError as error:

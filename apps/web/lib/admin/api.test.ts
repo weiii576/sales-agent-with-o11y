@@ -57,11 +57,23 @@ describe("admin API client", () => {
     [409, { detail: "answer is approved" }, "conflict"],
     [503, { detail: "the admin API is off" }, "not_configured"],
     [502, { detail: "index_sync_failed" }, "index_sync_failed"],
+    [502, { detail: "approval_check_unavailable" }, "check_unavailable"],
     [502, { detail: "bad gateway" }, "failed"],
     [500, { detail: "boom" }, "failed"],
   ] as const)("reports HTTP %i %j as %s", async (status, body, failure) => {
     const result = await apiWith(respondingWith(status, body)).retireAnswer(ADMIN, ANSWER_ID);
     expect(result).toEqual({ ok: false, failure });
+  });
+
+  it("reports an approval refused by the retrieval check with the questions it would hurt", async () => {
+    const fetcher = respondingWith(409, fixture("answer-approval-refused"));
+    const result = await apiWith(fetcher).approveAnswer(ADMIN, ANSWER_ID);
+
+    expect(result).toEqual({
+      ok: false,
+      failure: "would_regress",
+      displaced: [{ id: "G20", question: "買多少錢可以免運？", rank_before: 1, rank_after: 2 }],
+    });
   });
 
   it("reports an API it cannot reach", async () => {

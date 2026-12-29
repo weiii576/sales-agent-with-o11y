@@ -46,6 +46,19 @@ function ActionResult({ state }: { state: AnswerActionState }) {
         <p className="mt-1 text-sm leading-6 text-muted-foreground">
           {ANSWER_ACTION_FAILURE_COPY[state.failure]}
         </p>
+        {state.displaced ? (
+          <ul aria-label="會退步的題目" className="mt-2 space-y-1 text-sm leading-6">
+            {state.displaced.map((question) => (
+              <li key={question.id}>
+                <Code>{question.id}</Code> {question.question}
+                <span className="ml-2 text-muted-foreground">
+                  正確文件由第 {question.rank_before} 名
+                  {question.rank_after === null ? "掉出結果" : `掉到第 ${question.rank_after} 名`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </div>
     );
   }
@@ -281,7 +294,7 @@ export function AnswerBoard({
       <div aria-live="polite">
         {pending ? (
           <p role="status" className="text-sm text-muted-foreground">
-            處理中，正在同步 index…
+            處理中。核准會先用題庫檢查檢索有沒有退步，大約一分鐘，之後才同步 index…
           </p>
         ) : (
           <ActionResult state={state} />

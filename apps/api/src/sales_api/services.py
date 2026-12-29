@@ -13,6 +13,7 @@ from sales_core.feedback.langsmith import LangSmithFeedbackSink, Tracing, connec
 from sales_core.feedback.signals import DiscardingFeedbackSink, FeedbackSink
 from sales_core.feedback.turns import TurnLog
 from sales_core.fixes.answers import AnswerIndex
+from sales_core.fixes.approval_check import production_approval_check
 from sales_core.index.embeddings import DeepInfraEmbedder
 from sales_core.retrieval.rerank import DeepInfraReranker
 from sales_core.retrieval.search import Retriever
@@ -60,7 +61,13 @@ async def production_services(settings: Settings) -> AsyncIterator[Services]:
                         LangSmithFeedbackSink(tracing) if tracing else DiscardingFeedbackSink(),
                     ),
                     jobs=QueuedDetectionJobs(job_app),
-                    answers=AnswerIndex(engine, embedder, settings.kb_dir, settings.app_version),
+                    answers=AnswerIndex(
+                        engine,
+                        embedder,
+                        settings.kb_dir,
+                        settings.app_version,
+                        production_approval_check(settings, retriever, reranker),
+                    ),
                     retriever=retriever,
                     tracing=tracing,
                 )
