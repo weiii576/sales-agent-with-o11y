@@ -69,6 +69,18 @@ flowchart TD
 
 只有 A 與 B 會改到 index。
 
+A 與 B 上線的路不一樣，被檢查的時間點也不一樣：
+
+| | A 問答 | B 文件 |
+| --- | --- | --- |
+| 修正存在哪裡 | 資料庫的 `qa_entries` 表 | git 裡的 `kb/` |
+| 人怎麼放行 | 在後台按核准 | 在 GitHub 合併 PR |
+| 什麼時候進 index | 按下核准的當下 | 合併之後執行 `make reindex` |
+| 上線前有沒有跑 eval | **沒有**。問答不經過 GitHub，CI 看不到它 | 有。PR 改到 `kb/`，CI 會跑 `retrieval-eval` 與 `agent-eval` |
+| 上線後有沒有跑 eval | 有。`make loop` 的回歸閘門 | 有。`make loop` 的回歸閘門 |
+
+所以回歸閘門對 B 是第二道檢查，對 A 是唯一的一道，而且是事後的：一筆問答害別的題目變差時，它已經在線上了。
+
 ### 增量 reindex
 
 知識庫文件（`kb/`）和已核准的問答進 index，走的是同一支程式。`make reindex`、在後台核准或下架問答、`make qa-approve`、`make qa-retire` 都呼叫它。
